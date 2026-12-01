@@ -20828,11 +20828,12 @@ function clSummaryHtml(c,lock){
    ⚠ 처리는 금액·확정에 영향이 없습니다. 「청구 인정」만 그 줄 상태를 「비규격 초과 인정」으로 바꿉니다(대조결과 탭에서 손으로 바꾸는 것과 같음) — ↩ 하면 되돌립니다.
    id = 구분|줄키. 줄키 = 일자·규격(가로·세로 순서 무관)·수량·업체 금액 + 같은 줄 순번 → 같은 파일·수정본을 다시 올려도 같은 줄이면 처리가 그대로 남습니다. */
 const CL_ACT={
-  A:[['boss','상무님 개별 발주 (발주일 몰라도 됨)'],['carry','다음 달 이월'],['edge','기간 경계 (앞뒤 달 발주)'],['redo','불량 재발주분'],['acc','청구 인정'],['other','다른 업체 · 한샘 작업 외'],['ask','업체 문의'],['ok','확인함 · 문제없음']],
-  B:[['boss','상무님 개별 발주 (발주일 몰라도 됨)'],['std','정규격 · 재고분'],['other','다른 업체 · 한샘 작업 외'],['ours','우리 것 (확인함)'],['ask','업체 문의'],['ok','확인함']],
-  D:[['ask','업체 문의 (공제 요청)'],['ok','확인함 · 맞는 금액']],
-  F:[['ask','업체 문의 (차감 요청)'],['next','다음 달 마감에서 빠짐'],['free','재작업분 무상 처리 (차감 없음)'],['ok','확인함']],
-  O:[['carry','다음 달 마감에 들어옴'],['edge','지난달 마감에 들어감'],['void','발주 안 함 · 취소된 발주'],['ask','업체 문의 (청구 빠짐)'],['ok','확인함']]
+  /* 차례 = 자주 쓰는 것 먼저 — 「확인함」 맨 위 (사장님 2026-12-01) */
+  A:[['ok','확인함 · 문제없음'],['boss','상무님 개별 발주 (발주일 몰라도 됨)'],['carry','다음 달 이월'],['edge','기간 경계 (앞뒤 달 발주)'],['redo','불량 재발주분'],['acc','청구 인정'],['other','다른 업체 · 한샘 작업 외'],['ask','업체 문의']],
+  B:[['ok','확인함'],['boss','상무님 개별 발주 (발주일 몰라도 됨)'],['std','정규격 · 재고분'],['other','다른 업체 · 한샘 작업 외'],['ours','우리 것 (확인함)'],['ask','업체 문의']],
+  D:[['ok','확인함 · 맞는 금액'],['ask','업체 문의 (공제 요청)']],
+  F:[['ok','확인함'],['ask','업체 문의 (차감 요청)'],['next','다음 달 마감에서 빠짐'],['free','재작업분 무상 처리 (차감 없음)']],
+  O:[['ok','확인함'],['carry','다음 달 마감에 들어옴'],['edge','지난달 마감에 들어감'],['void','발주 안 함 · 취소된 발주'],['ask','업체 문의 (청구 빠짐)']]
 };
 const CL_ACT_LABEL={}; Object.values(CL_ACT).forEach(a=>a.forEach(([k,l])=>{ if(!CL_ACT_LABEL[k]) CL_ACT_LABEL[k]=l; }));
 CL_ACT_LABEL.ask='업체 문의';
@@ -21054,11 +21055,11 @@ function clReviewHtml(c,lock){
   };
   const ck=x=>lock?'':`<input type="checkbox" data-id="${clEsc(x.id)}"${clSel.has(x.id)?' checked':''} onchange="clSelToggle(this.dataset.id,this.checked)">`;
   const hintTd=x=>x.hint?`<div style="font-size:10px;color:${x.hint.a==='ask'?'#dc2626':'#2563eb'}">추천: ${clEsc(CL_ACT_LABEL[x.hint.a]||x.hint.a)} — ${clEsc(x.hint.t)}</div>`:'';
-  const head=cols=>`<thead style="background:var(--s3)"><tr>${cols.map((h,i)=>`<th style="padding:6px;font-size:10px;color:var(--tx3);text-align:${h[1]?'right':'left'};white-space:nowrap">${h[0]}</th>`).join('')}</tr></thead>`;
+  const head=cols=>`<thead style="background:var(--s3)"><tr>${cols.map((h,i)=>`<th style="position:sticky;top:0;z-index:1;background:var(--s3);padding:6px;font-size:10px;color:var(--tx3);text-align:${h[1]?'right':'left'};white-space:nowrap">${h[0]}</th>`).join('')}</tr></thead>`;
   const sec=(k,title,list,cols,row,empty,note)=>`<div id="cl-sec-${k}" style="border:1px solid var(--b1);border-radius:10px;padding:10px 12px;margin-bottom:10px;scroll-margin-top:120px">
       <div style="font-size:13px;font-weight:800">${title} <span style="font-size:11px;font-weight:700;color:${list.length?'#dc2626':'var(--tx3)'}">${list.length}건</span></div>
       ${note?`<div style="font-size:10.5px;color:var(--tx3);margin-top:2px">${note}</div>`:''}
-      ${list.length?actBar(k,list)+`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:11px;min-width:560px">${head(cols)}<tbody>${list.map(row).join('')}</tbody></table></div>`
+      ${list.length?actBar(k,list)+`<div class="cl-scroll" title="표 안에서 굴리면 위 처리 줄이 그대로 보입니다" style="overflow:auto;max-height:calc(100vh - 230px);min-height:160px;border-top:1px solid var(--b1)"><table style="width:100%;border-collapse:separate;border-spacing:0;font-size:11px;min-width:560px">${head(cols)}<tbody>${list.map(row).join('')}</tbody></table></div>`
         :`<div style="font-size:11px;color:#16a34a;padding:6px 0">✓ ${empty}</div>`}</div>`;
   const lineCells=x=>{ const cc=clLineClient(c,x.L,x.key), oo=clLineOd(c,x.L,x.key); return `<td style="${P2}white-space:nowrap">${clLineDay(x.L)}${oo.od?`<div style="font-size:9.5px;color:${oo.src==='적음'?'#2563eb':'var(--tx3)'};font-weight:${oo.src==='적음'?700:400}" title="${oo.src==='적음'?'확인칸에서 적은 발주일':'연결된 발주서 날짜'}">발주 ${oo.od.split('·').map(clMd).join('·')}</div>`:oo.src==='상무님'?'<div style="font-size:9.5px;color:var(--tx3)">상무님 개별 · 발주일 모름</div>':''}</td><td style="${P2}">${clEsc(x.L.model||'')}${cc.cl?`<span style="font-size:9.5px;font-weight:700;color:#2563eb"> → ${clEsc(cc.cl)}</span>`:''}${x.L.note?`<div style="font-size:9.5px;color:var(--tx3)">${clEsc(x.L.note)}</div>`:''}</td><td style="${N}">${x.L.w&&x.L.h?x.L.w+'×'+x.L.h:'-'}</td><td style="${N}font-weight:700">${x.L.qty}</td>`; };
   const A=open('A'), B=open('B'), D=open('D'), O=open('O'), F=open('F');
