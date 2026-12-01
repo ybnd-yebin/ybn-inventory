@@ -19774,6 +19774,7 @@ function clPxKey(L, vendor){
   // 박스 — 크기(장·폭·고)가 적힌 줄만. 크기 없는 줄(「수지대금4건」 같은 비용)은 단가로 안 쌓음
   if(L.box){ const k=odBoxNameKey(L.model); return (k && L.note) ? { item:'박스|'+k, name:L.model, u:'개' } : null; }
   if(L.kind!=='정규격' && L.kind!=='비규격') return null;
+  if(L.d5) return null;
   let item;
   if(vendor==='아름유리') item = /시그니처/.test(L.model) ? '시그니처 5T 투명 '+L.kind : (/브론즈/.test(L.glass)?'KB 빗면 5T 브론즈 ':'에어힌지 5T 투명 ')+L.kind;
   else item = (L.glassCls==='5T백유리' ? '5T 백유리 ' : '3.2T 백사틴 ')+L.kind;
@@ -19921,6 +19922,7 @@ function clGlass(t){
 }
 function clKindOf(L,P,vendor){
   if(!(L.w&&L.h)) return '기타비용';
+  if(L.d5) return '비규격';     // 대원 판매처 원장(5T·거울) — 장당 단가라 평단가로 가르지 않음
   // 대원 — 단가 구분은 물건이 아니라 **줄 수량**(10장 이상 = 정규격 단가). 거래처가 다르게 받았으면 「평단가 … → …」로 드러납니다
   if(vendor && OD_KIND_BY_QTY.has(vendor)) return (Number(L.qty)||0)>=OD_STD_MIN_QTY ? '정규격' : '비규격';
   if(/사하라/.test(L.model)) return '사하라';
@@ -19934,6 +19936,7 @@ function clKindOf(L,P,vendor){
 }
 function clExpPUnit(L,P,vendor){
   if(L.kind==='기타비용') return null;
+  if(L.d5) return null;    // 대원 5T·거울 — 앱에 단가가 아직 없어 거래처 금액 그대로(「단가 없음」)
   /* 📚 단가 이력(12-102) — 그 줄 날짜의 단가. 이 마감이 만든 이력은 「새 단가로 인정」 전까지 빼고 봅니다(P.src) */
   { const k=clPxKey(L, vendor); if(k){ const p=buyPriceOf(vendor, k.item, L.date, { exclude:P && P.src }); if(p!=null) return p; } }
   /* 아름유리 — 투명(에어힌지) · 브론즈(KB 빗면) × 정규격/비규격. 시그니처는 단가가 없어 거래처 금액 그대로(OD_VENDOR_PRICE 에 넣으면 셈) */
@@ -20097,7 +20100,55 @@ function clParseDaewon(rows, hdr){
   let last='';
   lines.forEach(L=>{ if(L.dateRaw) last=L.dateRaw; L.date=last; delete L.dateRaw; });
   if(!ym){ const cnt={}; lines.forEach(L=>{ if(L.date) cnt[L.date.slice(0,7)]=(cnt[L.date.slice(0,7)]||0)+1; }); ym=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a])[0]||''; }
-  return { vendor:'대원유리', ym, lines, defects:[], sums };
+  lines.forEach(L=>{ L.part='satin'; });
+  return { vendor:'대원유리', ym, lines, defects:[], sums, part:'satin' };
+}
+/* 대원유리 「판매처 원장 상세」 = 5T·거울 마감 (사장님 2026-12-01 — 대원은 사틴 마감과 5T 마감이 따로 옴).
+   머리글: 거래처명 · 거래일자 · 거래항목 · 품목명/규격 · 수량 · 단가 · 공급가액 · 부가세 · 매출액 · 적요. 위에 「조회기간: 2026-11-01 ~ 2026-11-30」.
+   · 품목 칸 = 「5투명*491*2313」 — 두께·유리가 앞에 붙은 줄부터 아래 줄(「491*2328」)이 같은 유리를 이어 씁니다. 「(시트지)」 같은 꼬리는 비고로.
+   · 단가는 **장당**(원/장)입니다 — 사틴 마감(원/자)과 다릅니다. 날짜는 모두 말일 한 날로 옵니다.
+   · 「11월 사틴 마감」 한 줄 = 사틴 마감 파일 합계(satinSum) — 사틴 파일을 같이 올리면 이 줄은 빼고 사틴 줄로 셉니다(clUploadVendor).
+   · 「이월잔액」·「현금수금」·수량 0 줄은 건너뜀. 「합계」 줄 = 거래처 공급가액·부가세·매출액. */
+function clFindDaewonLedgerHdr(rows){
+  for(let i=0;i<Math.min(15,rows.length);i++){
+    const t=rows[i].map(x=>String(x||'').replace(/\s/g,''));
+    if(t.includes('거래일자') && t.includes('거래항목') && t.includes('공급가액') && t.some(x=>/^품목명/.test(x))) return i;
+  }
+  return -1;
+}
+function clParseDaewonLedger(rows, hdr){
+  const H=rows[hdr].map(x=>String(x||'').replace(/\s/g,''));
+  const col=re=>H.findIndex(x=>re.test(x));
+  const cD=col(/^거래일자$/), cK=col(/^거래항목$/), cG=col(/^품목명/), cQ=col(/^수량$/), cU=col(/^단가$/), cM=col(/^공급가액$/), cV=col(/^부가세$/), cT=col(/^매출액$/), cN=col(/^적요$/);
+  if([cD,cG,cQ,cM].some(x=>x<0)) throw new Error('판매처 원장 머리글(거래일자·품목명·수량·공급가액)을 다 못 찾았습니다');
+  let ym='';
+  rows.slice(0,hdr).forEach(r=>r.forEach(v=>{ const m=String(v||'').match(/조회기간\s*[:：]?\s*(\d{4})-(\d{2})-\d{2}\s*~\s*(\d{4})-(\d{2})/); if(m) ym=`${m[3]}-${m[4]}`; }));
+  const lines=[], sums={}, cnt={};
+  let thick='', glass='';
+  for(let i=hdr+1;i<rows.length;i++){
+    const r=rows[i];
+    const first=String(r[0]??'').replace(/\s/g,'');
+    if(/^합계/.test(first)){ sums['공급가액']=clNum(r[cM]); if(cV>=0) sums['VAT']=clNum(r[cV]); if(cT>=0) sums['합계금액']=clNum(r[cT]); continue; }
+    const kindTx=String(cK>=0?r[cK]:'').trim();
+    if(/이월|수금/.test(kindTx)) continue;
+    const q=clNum(r[cQ]), amt=clNum(r[cM]); if(!q) continue;
+    const date=clXlDate(r[cD]); if(date) cnt[date.slice(0,7)]=(cnt[date.slice(0,7)]||0)+1;
+    const tx=String(r[cG]??'').replace(/[\s　`]/g,'');
+    const m=tx.match(/^(?:(\d+(?:\.\d+)?)T?([가-힣A-Za-z]+)\*)?(\d+)\*(\d+)(.*)$/);
+    if(!m){   // 사이즈 없는 줄 — 「11월 사틴 마감」 같은 합계 줄
+      const isSatin=/사틴|샤틴/.test(tx);
+      lines.push({ row:i+1, date, model:tx, thick:'', glass:isSatin?'3.2T 백사틴':'', w:0, h:0, qty:q, pyFile:null, pUnitFile:null,
+        unitFile:cU>=0?clNum(r[cU]):(q?amt/q:0), amtFile:amt, note:String(cN>=0?r[cN]:'').trim(), part:'5t', satinSum:isSatin||undefined });
+      continue;
+    }
+    if(m[2]){ thick=m[1]+'T'; glass=m[2]; }
+    const tail=m[5].replace(/^[()（）]+|[()（）]+$/g,'').trim();
+    lines.push({ row:i+1, date, model:`${thick} ${glass}`.trim(), thick, glass, w:+m[3], h:+m[4], qty:q, pyFile:null, pUnitFile:null,
+      unitFile:cU>=0?clNum(r[cU]):(q?amt/q:0), amtFile:amt, note:[tail, String(cN>=0?r[cN]:'').trim()].filter(Boolean).join(' · '), part:'5t', d5:true });
+  }
+  if(!ym) ym=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a])[0]||'';
+  if(sums['공급가액']==null) sums['공급가액']=lines.reduce((s,L)=>s+(Number(L.amtFile)||0),0);
+  return { vendor:'', askVendor:'대원유리', ym, lines, defects:[], sums, part:'5t' };
 }
 /* 아름유리 마감 양식 (사장님 2026-10-29 「아름 마감자료 왔네」) — `.xls`, 시트 하나, 첫 줄이 머리글.
    선택 · 거래일(20261001) · 판번 · 품번 · 품목 · 규격(454*756) · 수량 · 단위 · 장면적 · 총면적 · 면적단가 · 가공비 · 장단가 · 공급가 · 세액 · 금액 · 미수금 · 비고 · 현장
@@ -20181,6 +20232,8 @@ function clParseVendorXlsx(buf){
     if(ah>=0) return clParseArum(rs, ah);
     const sh=clFindSeungilHdr(rs);
     if(sh>=0) return clParseSeungil(rs, sh);
+    const lh=clFindDaewonLedgerHdr(rs);
+    if(lh>=0) return clParseDaewonLedger(rs, lh);
   }
   // 대원 양식이 든 시트가 있으면 그것으로 읽습니다(시트가 여럿이고 묵은 시트가 섞여 옵니다)
   for(const sn of wb.SheetNames){
@@ -20345,14 +20398,40 @@ async function clUploadVendor(inp){
   let p;
   try{ p=clParseVendorXlsx(await file.arrayBuffer()); }
   catch(e){ alert('마감 엑셀을 못 읽었습니다.\n'+e.message); return; }
-  if(!p.vendor){ p.vendor=prompt('거래처 이름을 못 읽었습니다. 거래처를 적어 주십시오','현성유리')||''; p.vendor=odStmtVendor(p.vendor); }
+  if(!p.vendor){ p.vendor=prompt(p.askVendor ? '「판매처 원장 상세」 양식입니다. 어느 거래처 마감인지 확인해 주십시오' : '거래처 이름을 못 읽었습니다. 거래처를 적어 주십시오', p.askVendor||'현성유리')||''; p.vendor=odStmtVendor(p.vendor); }
+  if(!p.vendor) return;
   if(!p.ym){ alert('명세서일에서 마감월을 못 읽었습니다.'); return; }
   const id=`cl_${p.vendor}_${p.ym}`, old=closings[id];
   if(old && old.status==='확정'){ alert(`${p.vendor} ${p.ym} 마감은 이미 확정되어 있습니다.\n다시 올리려면 먼저 확정을 풀어 주십시오.`); return; }
-  if(old && !confirm(`${p.vendor} ${p.ym} 마감이 이미 있습니다.\n새 엑셀로 바꿀까요? (줄별 상태·메모는 다시 맞춥니다)`)) return;
-  const c={ id, vendor:p.vendor, ym:p.ym, status:'대조중', file:file.name, uploadedAt:new Date().toISOString(),
-    lines:p.lines, defects:p.defects, defectHist:old&&old.defectHist||null,
-    vendorSupply:p.sums['공급가액']??null, vendorVat:p.sums['VAT']??null, vendorTotal:p.sums['합계금액']??null,
+  /* 대원 — 사틴 마감 · 5T 마감(판매처 원장) 두 파일이 한 달 마감 하나로 합쳐집니다(사장님 2026-12-01).
+     파일마다 「몫」(part)이 있고, 같은 몫을 다시 올리면 그 몫만 갈아끼웁니다. 옛 마감(몫 없음)은 사틴으로 봅니다. */
+  let lines=p.lines, file_=file.name, parts=null, sums=p.sums, partMsg='';
+  if(p.part){
+    const PL={satin:'사틴 마감', '5t':'5T 마감(판매처 원장)'};
+    parts=Object.assign({}, old && (old.parts || (old.lines ? { satin:{ file:old.file, supply:old.vendorSupply } } : null)) || {});
+    const had=!!parts[p.part];
+    if(old && had && !confirm(`${p.vendor} ${p.ym} ${PL[p.part]}이 이미 있습니다.\n새 엑셀로 바꿀까요? (다른 파일 몫은 그대로 둡니다)`)) return;
+    parts[p.part]={ file:file.name, supply:p.sums['공급가액']??null, vat:p.sums['VAT']??null, total:p.sums['합계금액']??null, at:new Date().toISOString() };
+    const keep=(old && old.lines || []).filter(L=>(L.part||'satin')!==p.part);
+    lines=keep.concat(p.lines);
+    const satinAmt=lines.filter(L=>(L.part||'satin')==='satin').reduce((s,L)=>s+(Number(L.amtFile)||0),0);
+    const sumLine=lines.find(L=>L.satinSum);
+    if(parts.satin && sumLine){
+      const d=Math.round(satinAmt)-Math.round(sumLine.amtFile);
+      partMsg = d ? ` · ⚠ 원장의 사틴 합계 ${clWon(sumLine.amtFile)} ≠ 사틴 파일 ${clWon(Math.round(satinAmt))}` : ' · 사틴 합계 맞음';
+      parts.satinCheck={ ledger:Math.round(sumLine.amtFile), file:Math.round(satinAmt), diff:d };
+      lines=lines.filter(L=>!L.satinSum);     // 사틴은 상세 줄로 셉니다
+    }
+    file_=['satin','5t'].filter(k=>parts[k]).map(k=>parts[k].file).join(' + ');
+    // 거래처 합계 — 원장이 있으면 원장 합계(사틴 포함), 없으면 사틴 파일 합계
+    sums = parts['5t'] ? { '공급가액':parts['5t'].supply, 'VAT':parts['5t'].vat, '합계금액':parts['5t'].total }
+         : { '공급가액':parts.satin.supply, 'VAT':parts.satin.vat, '합계금액':parts.satin.total };
+    if(parts['5t'] && !parts.satin) partMsg=' · 사틴 상세 파일을 올리면 사틴 합계 한 줄이 상세 줄로 바뀝니다';
+    if(parts.satin && !parts['5t']) partMsg=partMsg||' · 5T 마감(판매처 원장)도 올리면 합쳐집니다';
+  } else if(old && !confirm(`${p.vendor} ${p.ym} 마감이 이미 있습니다.\n새 엑셀로 바꿀까요? (줄별 상태·메모는 다시 맞춥니다)`)) return;
+  const c={ id, vendor:p.vendor, ym:p.ym, status:'대조중', file:file_, uploadedAt:new Date().toISOString(), parts:parts||undefined,
+    lines, defects:p.defects, defectHist:old&&old.defectHist||null,
+    vendorSupply:sums['공급가액']??null, vendorVat:sums['VAT']??null, vendorTotal:sums['합계금액']??null,
     carry:old&&old.carry||[], memo:old&&old.memo||'', qtyCheckedBy:old&&old.qtyCheckedBy||'', unlockLog:old&&old.unlockLog||[],
     res:old&&old.res||{},   // ✅ 확인할 것 처리 — 같은 줄(일자·규격·수량·금액)이면 다시 올려도 그대로 남음
 
@@ -20363,7 +20442,7 @@ async function clUploadVendor(inp){
   delete closingDeleted[id];
   closings[id]=c; clTouch(c);
   clView=id; clTab='review'; clFilter=null; clSel=null; clRender();
-  showToast(`✓ ${p.vendor} ${+p.ym.slice(5,7)}월 마감 — 입고 ${p.lines.length}줄 · 불량 ${p.defects.length}줄`);
+  showToast(`✓ ${p.vendor} ${+p.ym.slice(5,7)}월 마감 — 입고 ${c.lines.length}줄 · 불량 ${p.defects.length}줄${partMsg}`);
 }
 /* 우리 불량이력(「불량 이력」 시트) — 사이즈별로 현성 차감과 맞춰 봅니다 */
 function clPickDefectFile(){ const f=document.getElementById('cl-dfile'); if(f){ f.value=''; f.click(); } }
@@ -23678,7 +23757,7 @@ function lgKindSplitClosing(v, c){
   try{
     const P=clPrice(c.vendor, c.id), m={};
     c.lines.forEach(L=>{ const r=clCalcLine(L,P,c.vendor);   // 기타비용(잉크비 등)은 「기타」
-      const g = L.kind==='기타비용' ? '기타' : L.glassCls==='5T백유리' ? '5T'+(L.kind==='정규격'?' 정규격':' 비규격')
+      const g = L.kind==='기타비용' ? '기타' : L.d5 ? (L.thick==='5T' ? '5T 비규격' : '기타') : L.glassCls==='5T백유리' ? '5T'+(L.kind==='정규격'?' 정규격':' 비규격')
               : L.glassCls==='사틴' ? '3.2T'+(L.kind==='정규격'?' 정규격':' 비규격') : '기타';
       const e=m[g]||(m[g]={q:0,a:0}); e.q+=(r.settleQty!=null?r.settleQty:Number(L.qty)||0); e.a+=r.amt||0; });
     const out=lgKindPack(m);
