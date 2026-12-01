@@ -3343,6 +3343,13 @@ function ybnWhy(){
 const ETP_BULK_ASK = 5;    // 한 번에 이 건수를 넘게 들어오면 먼저 여쭙니다
 var ybnPickDate = '';      // 고른 발주일 ('' = 전체)
 function ybnSetDate(v){ ybnPickDate = v; ybnRenderPick(); }
+/* 앱 「⚠ 확인 안 된 오더」의 「가져오기」가 부릅니다 — 그 발주일을 고르고 바로 가져오기 (사장님 2026-12-01 「푸는 방법을 쉽게」).
+   가져오기 끝에서 renderCheck → 저장 → nsAlertsWrite 가 돌아 띠가 저절로 줄어듭니다. */
+function ybnImportDate(day){
+  if(!day) return;
+  ybnSetDate(day);
+  ybnImport();
+}
 
 function ybnRenderPick(){
   const box = document.getElementById('ybnPickBox');

@@ -36202,14 +36202,17 @@ var ALERT=(function(){
         var no=String(d.delivNo);
         if(have.indexOf('"delivNo":"'+no+'"')>=0 || have.indexOf('"delivNo":'+no+',')>=0 || have.indexOf('"delivNo":'+no+'}')>=0) return;
         var q=ns.reduce(function(s,it){ return s+(+it.qty||0); },0);
-        out.push({id:'nsmiss|'+no, g:'🔲 비규격인데 작업지시서로 안 넘어간 납품서 (이 기기)', t:'납품서 '+no+((d.refNo||'').indexOf('54')===0?' · AS':''), sub:'발주 '+md(day)+' · '+ns.slice(0,2).map(function(it){ return it.short||it.name||it.code; }).join(' · ')+(ns.length>2?' 외 '+(ns.length-2):''), q:q+'장', go:"showMain('jobsheet')", goT:'작업지시서'});
+        out.push({id:'nsmiss|'+no, g:'🔲 비규격인데 작업지시서로 안 넘어간 납품서 (이 기기)', t:'납품서 '+no+((d.refNo||'').indexOf('54')===0?' · AS':''), sub:'발주 '+md(day)+' · '+ns.slice(0,2).map(function(it){ return it.short||it.name||it.code; }).join(' · ')+(ns.length>2?' 외 '+(ns.length-2):''), q:q+'장', go:"ALERT.nsImport('"+day+"')", goT:'가져오기'});
       });
     }catch(e){ if(e!==0) console.warn('[확인 안 된 오더] 비규격 안 넘어감', e); }
     // ③ 비규격 작업지시서가 못 푼 줄 — 그 화면이 적어 둔 요약 (nonspec-alerts-v1)
     try{
       var na=JSON.parse(localStorage.getItem('nonspec-alerts-v1')||'{}');
       (na.items||[]).forEach(function(x){
-        out.push({id:x.id, g:'🔲 비규격 작업지시서가 못 푼 줄', t:x.t, sub:(x.po?'발주 '+md(x.po)+' · ':'')+(x.d||''), q:x.q?x.q+'장':'', go:"showMain('jobsheet')", goT:'열기', noAck:/^ns-std\|/.test(x.id)});
+        /* 가져올 때 빠진 줄(AS 못 읽음 등)은 그 품명이 든 납품서의 발주일을 찾아 「다시 가져오기」 한 번으로 (2026-12-01) */
+        var miss=/^ns-miss\|/.test(x.id), day=miss ? dayOfItemName(x.d) : '';
+        out.push({id:x.id, g:'🔲 비규격 작업지시서가 못 푼 줄', t:x.t, sub:(x.po?'발주 '+md(x.po)+' · ':(day?'발주 '+md(day)+' · ':''))+(x.d||''), q:x.q?x.q+'장':'',
+          go: day ? "ALERT.nsImport('"+day+"')" : "showMain('jobsheet')", goT: day ? '다시 가져오기' : '열기', noAck:/^ns-std\|/.test(x.id)});
       });
     }catch(e){}
     // 🏷 납품서 ↔ 라벨 장수
@@ -36245,15 +36248,47 @@ var ALERT=(function(){
           +(x.noAck?'':'<button onclick="ALERT.ok('+k+')" title="확인했다고 적고 띠에서 뺍니다 — 누른 사람·때가 남습니다">확인</button>')+'</div>';
       });
     });
-    h+='<div class="ab-foot">「확인」은 직접 보고 처리한 줄만 눌러 주십시오 — 다른 기기에서도 빠집니다. 분류를 정하거나 재고를 빼면 저절로 빠지는 줄은 「확인」 단추가 없습니다.</div></div>';
+    h+='<div class="ab-foot">빨간 단추(가져오기 · 정하기 등)를 누르면 바로 처리되고, 처리되면 줄이 저절로 빠집니다. 「확인」은 처리할 것이 없을 때만 — 다른 기기에서도 빠지고, 잘못 누르면 알림의 「되돌리기」로.</div></div>';
     bar.className='on'+(open?' open':''); bar.innerHTML=h;
   }
+  /* 품명 → 그 품목이 든 납품서의 발주일 (가져올 때 빠진 줄은 날짜를 안 들고 있음) */
+  function dayOfItemName(nm){
+    var key=String(nm||'').replace(/\s+/g,' ').trim().slice(0,30); if(!key) return '';
+    var best='';
+    (typeof delivLog!=='undefined'?delivLog:[]).forEach(function(d){
+      if(!d || (d.id && typeof delivDeleted!=='undefined' && delivDeleted && delivDeleted[d.id])) return;
+      if((d.items||[]).some(function(it){ return String(it.name||'').replace(/\s+/g,' ').indexOf(key)>=0; })){
+        var dd=d.orderDate||''; if(dd>best) best=dd; }
+    });
+    return best;
+  }
+  /* 「가져오기」 한 번으로 — 비규격 작업지시서 탭을 열고 그 발주일 납품서를 가져옵니다 (사장님 2026-12-01 「푸는 방법을 좀 더 쉽게」).
+     예전에는 탭만 열려, 거기서 날짜를 고르고 「가져오기」를 또 눌러야 했습니다. */
+  function nsImport(day){
+    open=false; render();
+    showMain('jobsheet');
+    var t0=Date.now();
+    (function poll(){
+      var f=document.getElementById('js-frame'), w=null, ready=false;
+      try{ w=f&&f.contentWindow; ready=!!(w && w.document.readyState==='complete' && typeof w.ybnImportDate==='function'); }catch(e){}
+      if(ready){
+        try{ w.ybnImportDate(day); }catch(e){ console.warn('[확인 안 된 오더] 가져오기', e); }
+        setTimeout(render, 400); return;
+      }
+      if(Date.now()-t0<15000) return setTimeout(poll, 200);
+      alert('비규격 화면이 아직 안 열렸습니다 — 탭 위 「↻ 새로 읽기」 뒤 다시 눌러 주십시오.');
+    })();
+  }
+  /* 「확인」은 묻지 않고 바로 — 잘못 눌렀으면 알림의 「되돌리기」로 (사장님 2026-12-01) */
+  var lastAck=null;
+  function undo(){ if(!lastAck) return; delete ack[lastAck]; lastAck=null; ackSave(); if(typeof autoSync==='function') autoSync(); render(); try{ showToast('되돌렸습니다'); }catch(e){} }
   function ok(k){
     var x=last[k]; if(!x) return;
-    if(!confirm('이 줄을 확인했다고 적을까요?\n\n'+x.t+(x.sub?'\n'+x.sub:''))) return;
     var by=''; try{ by=(typeof odMgrGet==='function'&&odMgrGet())||''; }catch(e){}
     ack[x.id]={at:new Date().toISOString(), by:by, t:x.t};
     ackSave(); if(typeof autoSync==='function') autoSync(); render();
+    lastAck=x.id;
+    try{ var el=document.getElementById('toast'); el.innerHTML='확인했습니다 — <a href="#" onclick="ALERT.undo();return false" style="color:#fde68a;font-weight:700;margin-left:6px">되돌리기</a>'; el.classList.add('on'); clearTimeout(window._abUndoT); window._abUndoT=setTimeout(function(){ el.classList.remove('on'); }, 5000); }catch(e){}
   }
   function go(k){ var x=last[k]; if(!x||!x.go) return; open=false; try{ (new Function(x.go))(); }catch(e){ console.warn(e); } render(); }
   function toggle(){ open=!open; render(); }
@@ -36273,7 +36308,7 @@ var ALERT=(function(){
   window.addEventListener('storage', function(e){ if(e.key==='nonspec-alerts-v1'||e.key==='nonspec-rows-v1'||e.key==='nonspec-archive-v1') render(); });
   setInterval(function(){ try{ render(); }catch(e){} }, 60000);
   setTimeout(function(){ try{ render(); }catch(e){ console.warn('[확인 안 된 오더]', e); } }, 1800);
-  return {render:render, ok:ok, go:go, toggle:toggle, forSync:forSync, merge:merge};
+  return {render:render, ok:ok, go:go, toggle:toggle, forSync:forSync, merge:merge, nsImport:nsImport, undo:undo};
 })();
 </script>
 </body>
