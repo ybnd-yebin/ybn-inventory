@@ -20945,11 +20945,19 @@ function clClientSplit(c){
     const x=m[n]||(m[n]={n,lines:0,qty:0,amt:0,file:0}); x.lines++; x.qty+=Number(L.qty)||0; x.amt+=Number(r.amt)||0; x.file+=Number(L.amtFile)||0; });
   return Object.values(m).sort((a,b)=>(a.n==='(미지정)')-(b.n==='(미지정)') || b.file-a.file);
 }
+/* 발주일 — 확인할 때 사장님이 찾아 적은 날(사장님 2026-12-01 「날짜는 발주날짜로」). 줄의 발주일 = 적은 날 → 연결된 발주들의 발주일 */
+function clLineOd(c,L,key){
+  const res=c.res||{};
+  for(const s of ['A','B','D']){ const v=res[s+'|'+key]; if(v && v.od) return { od:v.od, src:'적음' }; }
+  const ds=[...new Set((L.po||[]).map(p=>p.date).filter(Boolean))].sort();
+  return ds.length ? { od:ds.join('·'), src:'발주서' } : { od:'', src:'' };
+}
+function clResOd(id,v){ const c=clCur(); if(!c||clLocked(c)||!c.res||!c.res[id]) return; if(v) c.res[id].od=v; else delete c.res[id].od; clTouch(c); clRender(); }
 function clResClient(id,v){ const c=clCur(); if(!c||clLocked(c)||!c.res||!c.res[id]) return; c.res[id].cl=String(v||'').trim(); clTouch(c); clRender(); }
-function clResPut(c,id,a,m,cl){
+function clResPut(c,id,a,m,cl,od){
   c.res=c.res||{};
   const rec={a,m:m||'',at:new Date().toISOString(),by:getActor()||''};
-  if(cl) rec.cl=cl;
+  if(cl) rec.cl=cl; if(od) rec.od=od;
   if(a==='acc' && id.startsWith('A|')){
     const keys=clLineKeys(c), k=keys.indexOf(id.slice(2)), L=c.lines[k];
     if(L && L.st==='비규격 초과(경고)'){ rec.prev={st:L.st,man:!!L.stManual}; L.st='비규격 초과 인정'; L.stManual=true; }
@@ -20972,8 +20980,8 @@ function clResMove(sec){
   if(!sel.length){ showToast('옮길 줄을 먼저 체크해 주십시오'); return; }
   const a=(document.getElementById('cl-act-'+sec)||{}).value, m=((document.getElementById('cl-memo-'+sec)||{}).value||'').trim();
   if(!a){ showToast('처리를 골라 주십시오'); return; }
-  const cl=((document.getElementById('cl-client-'+sec)||{}).value||'').trim();
-  sel.forEach(id=>{ clResPut(c,id,a,m,cl); clSel.delete(id); });
+  const cl=((document.getElementById('cl-client-'+sec)||{}).value||'').trim(), od=((document.getElementById('cl-od-'+sec)||{}).value||'').trim();
+  sel.forEach(id=>{ clResPut(c,id,a,m,cl,od); clSel.delete(id); });
   clTouch(c); clRender(); showToast(`✓ ${sel.length}건을 확인칸으로 옮겼습니다`);
 }
 function clResHint(sec){
@@ -21022,6 +21030,7 @@ function clReviewHtml(c,lock){
   clSel=clSel||new Set();
   const P2='padding:5px 6px;', N=P2+"text-align:right;font-family:'JetBrains Mono',monospace;white-space:nowrap;";
   const inp=`style="margin:0;padding:4px 6px;font-size:11px;border:1px solid var(--b2);border-radius:5px;background:var(--s1);font-family:'Noto Sans KR',sans-serif"`;
+  const inpW=w=>inp.replace('style="','style="width:'+w+';');
   const open=k=>R[k].filter(x=>!res[x.id]);
   const nRes=Object.keys(res).length;
   const jump=(k,l,n)=>`<a href="#cl-sec-${k}" onclick="event.preventDefault();var e=document.getElementById('cl-sec-${k}');if(e)e.scrollIntoView({behavior:'smooth',block:'start'})" style="text-decoration:none;font-size:11px;font-weight:700;padding:4px 9px;border-radius:999px;border:1px solid ${n?'#dc262655':'var(--b1)'};color:${n?'#dc2626':'var(--tx3)'};background:${n?'#dc26260a':'var(--s1)'}">${l} ${n}</a>`;
@@ -21036,7 +21045,8 @@ function clReviewHtml(c,lock){
         <label style="font-size:11px;display:flex;gap:4px;align-items:center"><input type="checkbox"${nSel&&nSel===list.length?' checked':''} onchange="clSelAll('${sec}',this.checked)">전체</label>
         <span style="font-size:11px;color:var(--tx3)">${nSel}건 선택</span>
         <select id="cl-act-${sec}" ${inp}><option value="">— 처리 고르기 —</option>${CL_ACT[sec].map(([k,l])=>`<option value="${k}">${l}</option>`).join('')}</select>
-        ${'ABD'.includes(sec)?`<input id="cl-client-${sec}" ${inp} list="cl-clients" placeholder="납품업체 (한샘·케비넥스)" title="이 줄을 어느 납품업체(매출처) 것으로 샀는지 — 비우면 발주서의 업체명" style="width:150px">`:''}
+        ${'ABD'.includes(sec)?`<input id="cl-client-${sec}" ${inpW('150px')} list="cl-clients" placeholder="납품업체 (한샘·케비넥스)" title="이 줄을 어느 납품업체(매출처) 것으로 샀는지 — 비우면 발주서의 업체명">
+          <label style="font-size:11px;color:var(--tx3);display:flex;gap:3px;align-items:center" title="찾아 확인한 발주일 — 비우면 연결된 발주서 날짜">발주일<input id="cl-od-${sec}" type="date" ${inpW('132px')}></label>`:''}
         <input id="cl-memo-${sec}" ${inp} placeholder="메모 (고른 것 모두에 같이)" style="flex:1;min-width:140px;max-width:280px">
         <button class="icon-btn" onclick="clResMove('${sec}')" style="font-size:11px;font-weight:700">확인칸으로 ↓</button>
         ${nHint?`<button class="icon-btn" onclick="clResHint('${sec}')" style="font-size:11px">추천 그대로 ${nHint}건</button>`:''}</div>`;
@@ -21049,7 +21059,7 @@ function clReviewHtml(c,lock){
       ${note?`<div style="font-size:10.5px;color:var(--tx3);margin-top:2px">${note}</div>`:''}
       ${list.length?actBar(k,list)+`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:11px;min-width:560px">${head(cols)}<tbody>${list.map(row).join('')}</tbody></table></div>`
         :`<div style="font-size:11px;color:#16a34a;padding:6px 0">✓ ${empty}</div>`}</div>`;
-  const lineCells=x=>{ const cc=clLineClient(c,x.L,x.key); return `<td style="${P2}white-space:nowrap">${clLineDay(x.L)}</td><td style="${P2}">${clEsc(x.L.model||'')}${cc.cl?`<span style="font-size:9.5px;font-weight:700;color:#2563eb"> → ${clEsc(cc.cl)}</span>`:''}${x.L.note?`<div style="font-size:9.5px;color:var(--tx3)">${clEsc(x.L.note)}</div>`:''}</td><td style="${N}">${x.L.w&&x.L.h?x.L.w+'×'+x.L.h:'-'}</td><td style="${N}font-weight:700">${x.L.qty}</td>`; };
+  const lineCells=x=>{ const cc=clLineClient(c,x.L,x.key), oo=clLineOd(c,x.L,x.key); return `<td style="${P2}white-space:nowrap">${clLineDay(x.L)}${oo.od?`<div style="font-size:9.5px;color:${oo.src==='적음'?'#2563eb':'var(--tx3)'};font-weight:${oo.src==='적음'?700:400}" title="${oo.src==='적음'?'확인칸에서 적은 발주일':'연결된 발주서 날짜'}">발주 ${oo.od.split('·').map(clMd).join('·')}</div>`:''}</td><td style="${P2}">${clEsc(x.L.model||'')}${cc.cl?`<span style="font-size:9.5px;font-weight:700;color:#2563eb"> → ${clEsc(cc.cl)}</span>`:''}${x.L.note?`<div style="font-size:9.5px;color:var(--tx3)">${clEsc(x.L.note)}</div>`:''}</td><td style="${N}">${x.L.w&&x.L.h?x.L.w+'×'+x.L.h:'-'}</td><td style="${N}font-weight:700">${x.L.qty}</td>`; };
   const A=open('A'), B=open('B'), D=open('D'), O=open('O'), F=open('F');
   const secA=sec('A',CL_SEC_NAME.A,A,[['',0],['일자',0],['품명',0],['규격',1],['마감',1],['발주',1],['차이',1],['상태',0],['이유 · 추천',0]],
     x=>`<tr style="border-top:1px solid var(--b1)"><td style="${P2}">${ck(x)}</td>${lineCells(x)}<td style="${N}">${x.L.poQty==null?'-':x.L.poQty}</td><td style="${N}color:#ea6c00;font-weight:700">${x.L.diff==null?'-':(x.L.diff>0?'+':'')+x.L.diff}</td><td style="${P2}">${clStatusChip(x.L.st)}</td><td style="${P2}font-size:10.5px">${clEsc(x.why)}${hintTd(x)}</td></tr>`,
@@ -21081,7 +21091,7 @@ function clReviewHtml(c,lock){
         ${arr.map(([id,v])=>{ const x=all.get(id); return `<div style="display:flex;gap:6px;align-items:center;padding:4px 0;border-top:1px solid var(--b1);font-size:11px;flex-wrap:wrap">
           <span style="font-size:9.5px;font-weight:700;padding:0 6px;border-radius:5px;background:var(--s3);color:var(--tx2)">${tag[id[0]]||''}</span>
           <span style="flex:1;min-width:180px">${clItemLabel(x)}</span>
-          ${'ABD'.includes(id[0])?`<input ${inp} list="cl-clients" data-id="${clEsc(id)}" value="${clEsc(v.cl||'')}" ${lock?'disabled':''} onchange="clResClient(this.dataset.id,this.value)" placeholder="납품업체" title="납품업체(매출처)" style="width:110px">`:''}
+          ${'ABD'.includes(id[0])?`<input ${inpW('110px')} list="cl-clients" data-id="${clEsc(id)}" value="${clEsc(v.cl||'')}" ${lock?'disabled':''} onchange="clResClient(this.dataset.id,this.value)" placeholder="납품업체" title="납품업체(매출처)"><input type="date" ${inpW('132px')} data-id="${clEsc(id)}" value="${clEsc(v.od||'')}" ${lock?'disabled':''} onchange="clResOd(this.dataset.id,this.value)" title="발주일 (찾아 확인한 날)">`:''}
           <input ${inp} data-id="${clEsc(id)}" value="${clEsc(v.m||'')}" ${lock?'disabled':''} onchange="clResMemo(this.dataset.id,this.value)" placeholder="메모" style="flex:1;min-width:120px;max-width:260px">
           <span style="font-size:9.5px;color:var(--tx3);white-space:nowrap">${clEsc((v.at||'').slice(5,10).replace('-','/'))} ${clEsc(v.by||'')}</span>
           ${lock?'':`<button class="icon-btn" data-id="${clEsc(id)}" onclick="clResUndo(this.dataset.id)" style="font-size:11px" title="되돌리기">↩</button>`}</div>`; }).join('')}</div>`).join('')||'<div style="font-size:11px;color:var(--tx3);padding:6px 0">아직 옮긴 줄이 없습니다</div>'}
@@ -21122,10 +21132,10 @@ function clExcel(){
   const w1=XLSX.utils.aoa_to_sheet(sumAoa); w1['!cols']=[{wch:20},{wch:16},{wch:10},{wch:14}];
   XLSX.utils.book_append_sheet(wb,w1,'요약');
   if(c.lines){
-    const a=[['마감 행','거래명세서일','모델','두께','유리','구분','가로','세로','수량','평','평단가','보링','단가','공급가액','거래처 공급가액','연결된 발주서','발주수량','차이(마감-발주)','상태','A/S','메모','계산 확인','납품업체']];
+    const a=[['마감 행','거래명세서일','모델','두께','유리','구분','가로','세로','수량','평','평단가','보링','단가','공급가액','거래처 공급가액','연결된 발주서','발주수량','차이(마감-발주)','상태','A/S','메모','계산 확인','납품업체','발주일']];
     const ck_=clLineKeys(c); c.lines.forEach((L,k_)=>{ const r=clCalcLine(L,P,c.vendor);
       a.push([L.row,L.date,L.model,L.thick,L.glass,L.kind,L.w||'',L.h||'',L.qty,r.py??'',r.pUnit??'',L.bore||'',r.unit==null?'':Math.round(r.unit*100)/100,Math.round(r.amt),Math.round(L.amtFile||0),
-        (L.po||[]).map(p=>`${p.date?p.date+" ":""}${p.file}${p.qty?" ("+p.qty+")":""}`).join('; ')||L.poText||'',L.poQty??'',L.diff??'',L.st,L.as?'유상 A/S':'',L.memo||'',r.flags.join(' · '),clLineClient(c,L,ck_[k_]).cl]); });
+        (L.po||[]).map(p=>`${p.date?p.date+" ":""}${p.file}${p.qty?" ("+p.qty+")":""}`).join('; ')||L.poText||'',L.poQty??'',L.diff??'',L.st,L.as?'유상 A/S':'',L.memo||'',r.flags.join(' · '),clLineClient(c,L,ck_[k_]).cl,clLineOd(c,L,ck_[k_]).od]); });
     const w2=XLSX.utils.aoa_to_sheet(a); w2['!cols']=[{wch:6},{wch:11},{wch:14},{wch:6},{wch:10},{wch:8},{wch:6},{wch:6},{wch:5},{wch:6},{wch:7},{wch:5},{wch:9},{wch:11},{wch:11},{wch:40},{wch:7},{wch:7},{wch:22},{wch:8},{wch:30},{wch:20}];
     XLSX.utils.book_append_sheet(wb,w2,'대조결과');
   }
