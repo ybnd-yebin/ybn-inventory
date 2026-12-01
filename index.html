@@ -20922,9 +20922,34 @@ function clSelAll(sec,on){
   clSel=clSel||new Set(); R[sec].filter(x=>!res[x.id]).forEach(x=>{ if(on) clSel.add(x.id); else clSel.delete(x.id); });
   clRender();
 }
-function clResPut(c,id,a,m){
+/* 납품업체(매출처 — 한샘·케비넥스 …) — 우리가 발주서에 적어 내는 「업체명」(사장님 2026-12-01).
+   마감 줄의 납품업체 = ① 확인칸에서 적은 것(발주서 미확인 줄) ② 연결된 발주의 업체명. 매입을 납품업체별로 나눠 볼 때 씁니다. */
+function clClientList(){
+  const s=new Set(['한샘','케비넥스']);
+  (orderLog||[]).forEach(o=>{ const v=String(o&&o.client||'').trim(); if(v) s.add(v); (o&&o.items||[]).forEach(it=>{ const w=String(it&&it.client||'').trim(); if(w) s.add(w); }); });
+  Object.values(closings||{}).forEach(c=>Object.values(c&&c.res||{}).forEach(v=>{ const w=String(v&&v.cl||'').trim(); if(w) s.add(w); }));
+  return [...s];
+}
+function clLineClient(c,L,key){
+  const res=c.res||{};
+  for(const s of ['A','B','D']){ const v=res[s+'|'+key]; if(v && String(v.cl||'').trim()) return { cl:String(v.cl).trim(), src:'적음' }; }
+  const byId=new Map((orderLog||[]).map(o=>[o&&o.id,o])), got=new Set();
+  (L.po||[]).forEach(p=>{ const o=byId.get(p.oid); if(!o) return; const it=(o.items||[])[p.i]||{}; const v=String(it.client||o.client||'').trim(); if(v) got.add(v); });
+  if(got.size) return { cl:[...got].join('·'), src:'발주서' };
+  return { cl:'', src:'' };
+}
+function clClientSplit(c){
+  if(!c||!c.lines) return [];
+  const P=clPrice(c.vendor,c.id), keys=clLineKeys(c), m={};
+  c.lines.forEach((L,k)=>{ const {cl}=clLineClient(c,L,keys[k]), n=cl||'(미지정)', r=clCalcLine(L,P,c.vendor);
+    const x=m[n]||(m[n]={n,lines:0,qty:0,amt:0,file:0}); x.lines++; x.qty+=Number(L.qty)||0; x.amt+=Number(r.amt)||0; x.file+=Number(L.amtFile)||0; });
+  return Object.values(m).sort((a,b)=>(a.n==='(미지정)')-(b.n==='(미지정)') || b.file-a.file);
+}
+function clResClient(id,v){ const c=clCur(); if(!c||clLocked(c)||!c.res||!c.res[id]) return; c.res[id].cl=String(v||'').trim(); clTouch(c); clRender(); }
+function clResPut(c,id,a,m,cl){
   c.res=c.res||{};
   const rec={a,m:m||'',at:new Date().toISOString(),by:getActor()||''};
+  if(cl) rec.cl=cl;
   if(a==='acc' && id.startsWith('A|')){
     const keys=clLineKeys(c), k=keys.indexOf(id.slice(2)), L=c.lines[k];
     if(L && L.st==='비규격 초과(경고)'){ rec.prev={st:L.st,man:!!L.stManual}; L.st='비규격 초과 인정'; L.stManual=true; }
@@ -20947,7 +20972,8 @@ function clResMove(sec){
   if(!sel.length){ showToast('옮길 줄을 먼저 체크해 주십시오'); return; }
   const a=(document.getElementById('cl-act-'+sec)||{}).value, m=((document.getElementById('cl-memo-'+sec)||{}).value||'').trim();
   if(!a){ showToast('처리를 골라 주십시오'); return; }
-  sel.forEach(id=>{ clResPut(c,id,a,m); clSel.delete(id); });
+  const cl=((document.getElementById('cl-client-'+sec)||{}).value||'').trim();
+  sel.forEach(id=>{ clResPut(c,id,a,m,cl); clSel.delete(id); });
   clTouch(c); clRender(); showToast(`✓ ${sel.length}건을 확인칸으로 옮겼습니다`);
 }
 function clResHint(sec){
@@ -21010,6 +21036,7 @@ function clReviewHtml(c,lock){
         <label style="font-size:11px;display:flex;gap:4px;align-items:center"><input type="checkbox"${nSel&&nSel===list.length?' checked':''} onchange="clSelAll('${sec}',this.checked)">전체</label>
         <span style="font-size:11px;color:var(--tx3)">${nSel}건 선택</span>
         <select id="cl-act-${sec}" ${inp}><option value="">— 처리 고르기 —</option>${CL_ACT[sec].map(([k,l])=>`<option value="${k}">${l}</option>`).join('')}</select>
+        ${'ABD'.includes(sec)?`<input id="cl-client-${sec}" ${inp} list="cl-clients" placeholder="납품업체 (한샘·케비넥스)" title="이 줄을 어느 납품업체(매출처) 것으로 샀는지 — 비우면 발주서의 업체명" style="width:150px">`:''}
         <input id="cl-memo-${sec}" ${inp} placeholder="메모 (고른 것 모두에 같이)" style="flex:1;min-width:140px;max-width:280px">
         <button class="icon-btn" onclick="clResMove('${sec}')" style="font-size:11px;font-weight:700">확인칸으로 ↓</button>
         ${nHint?`<button class="icon-btn" onclick="clResHint('${sec}')" style="font-size:11px">추천 그대로 ${nHint}건</button>`:''}</div>`;
@@ -21022,7 +21049,7 @@ function clReviewHtml(c,lock){
       ${note?`<div style="font-size:10.5px;color:var(--tx3);margin-top:2px">${note}</div>`:''}
       ${list.length?actBar(k,list)+`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:11px;min-width:560px">${head(cols)}<tbody>${list.map(row).join('')}</tbody></table></div>`
         :`<div style="font-size:11px;color:#16a34a;padding:6px 0">✓ ${empty}</div>`}</div>`;
-  const lineCells=x=>`<td style="${P2}white-space:nowrap">${clLineDay(x.L)}</td><td style="${P2}">${clEsc(x.L.model||'')}${x.L.note?`<div style="font-size:9.5px;color:var(--tx3)">${clEsc(x.L.note)}</div>`:''}</td><td style="${N}">${x.L.w&&x.L.h?x.L.w+'×'+x.L.h:'-'}</td><td style="${N}font-weight:700">${x.L.qty}</td>`;
+  const lineCells=x=>{ const cc=clLineClient(c,x.L,x.key); return `<td style="${P2}white-space:nowrap">${clLineDay(x.L)}</td><td style="${P2}">${clEsc(x.L.model||'')}${cc.cl?`<span style="font-size:9.5px;font-weight:700;color:#2563eb"> → ${clEsc(cc.cl)}</span>`:''}${x.L.note?`<div style="font-size:9.5px;color:var(--tx3)">${clEsc(x.L.note)}</div>`:''}</td><td style="${N}">${x.L.w&&x.L.h?x.L.w+'×'+x.L.h:'-'}</td><td style="${N}font-weight:700">${x.L.qty}</td>`; };
   const A=open('A'), B=open('B'), D=open('D'), O=open('O'), F=open('F');
   const secA=sec('A',CL_SEC_NAME.A,A,[['',0],['일자',0],['품명',0],['규격',1],['마감',1],['발주',1],['차이',1],['상태',0],['이유 · 추천',0]],
     x=>`<tr style="border-top:1px solid var(--b1)"><td style="${P2}">${ck(x)}</td>${lineCells(x)}<td style="${N}">${x.L.poQty==null?'-':x.L.poQty}</td><td style="${N}color:#ea6c00;font-weight:700">${x.L.diff==null?'-':(x.L.diff>0?'+':'')+x.L.diff}</td><td style="${P2}">${clStatusChip(x.L.st)}</td><td style="${P2}font-size:10.5px">${clEsc(x.why)}${hintTd(x)}</td></tr>`,
@@ -21054,6 +21081,7 @@ function clReviewHtml(c,lock){
         ${arr.map(([id,v])=>{ const x=all.get(id); return `<div style="display:flex;gap:6px;align-items:center;padding:4px 0;border-top:1px solid var(--b1);font-size:11px;flex-wrap:wrap">
           <span style="font-size:9.5px;font-weight:700;padding:0 6px;border-radius:5px;background:var(--s3);color:var(--tx2)">${tag[id[0]]||''}</span>
           <span style="flex:1;min-width:180px">${clItemLabel(x)}</span>
+          ${'ABD'.includes(id[0])?`<input ${inp} list="cl-clients" data-id="${clEsc(id)}" value="${clEsc(v.cl||'')}" ${lock?'disabled':''} onchange="clResClient(this.dataset.id,this.value)" placeholder="납품업체" title="납품업체(매출처)" style="width:110px">`:''}
           <input ${inp} data-id="${clEsc(id)}" value="${clEsc(v.m||'')}" ${lock?'disabled':''} onchange="clResMemo(this.dataset.id,this.value)" placeholder="메모" style="flex:1;min-width:120px;max-width:260px">
           <span style="font-size:9.5px;color:var(--tx3);white-space:nowrap">${clEsc((v.at||'').slice(5,10).replace('-','/'))} ${clEsc(v.by||'')}</span>
           ${lock?'':`<button class="icon-btn" data-id="${clEsc(id)}" onclick="clResUndo(this.dataset.id)" style="font-size:11px" title="되돌리기">↩</button>`}</div>`; }).join('')}</div>`).join('')||'<div style="font-size:11px;color:var(--tx3);padding:6px 0">아직 옮긴 줄이 없습니다</div>'}
@@ -21065,7 +21093,14 @@ function clReviewHtml(c,lock){
       <textarea id="cl-ask-txt" readonly rows="${Math.min(10,ask.split('\n').length+1)}" style="width:100%;margin-top:6px;font-size:11px;font-family:'Noto Sans KR',sans-serif;border:1px solid var(--b2);border-radius:6px;padding:6px;background:var(--s1);color:var(--tx1)">${clEsc(ask)}</textarea></div>`:'';
   const left=A.length+B.length+D.length+O.length+F.length;
   const done=`<div style="font-size:12px;font-weight:700;margin-bottom:8px;color:${left?'#dc2626':'#16a34a'}">${left?`남은 일 ${left}건 — 줄을 체크하고 처리를 골라 확인칸으로 옮겨 주십시오`:'✅ 남은 일 없음'}${lock?' <span style="color:var(--tx3);font-weight:500">(확정된 달 — 보기만)</span>':''}</div>`;
-  return done+bar+secA+secB+secD+gainHtml+secO+secF+askHtml+secC;
+  /* 납품업체별 — 매입을 매출처(한샘·케비넥스 …)로 나눠 봄 */
+  const split=clClientSplit(c), nNo=(split.find(x=>x.n==='(미지정)')||{}).lines||0;
+  const clientHtml=`<datalist id="cl-clients">${clClientList().map(v=>`<option value="${clEsc(v)}">`).join('')}</datalist>
+    <div style="border:1px solid var(--b1);border-radius:10px;padding:10px 12px;margin-bottom:10px">
+      <div style="font-size:13px;font-weight:800">🏢 납품업체별 매입 <span style="font-size:10.5px;font-weight:500;color:var(--tx3)">발주서 업체명 · 확인칸에서 적은 납품업체로 나눔${nNo?` — 미지정 ${nNo}줄`:''}</span></div>
+      <div style="overflow-x:auto"><table style="border-collapse:collapse;font-size:11px;margin-top:6px;min-width:420px">${head([['납품업체',0],['줄',1],['수량',1],['업체 금액',1],['앱 계산',1]])}<tbody>
+      ${split.map(x=>`<tr style="border-top:1px solid var(--b1)${x.n==='(미지정)'?';color:var(--tx3)':''}"><td style="${P2}font-weight:700">${clEsc(x.n)}</td><td style="${N}">${x.lines}</td><td style="${N}">${x.qty}</td><td style="${N}">${clWon(x.file)}</td><td style="${N}">${clWon(x.amt)}</td></tr>`).join('')}</tbody></table></div></div>`;
+  return done+bar+secA+secB+secD+gainHtml+secO+secF+askHtml+secC+clientHtml;
 }
 
 /* ── 엑셀 내보내기 — 요약 / 대조결과 / 불량차감 / 이월항목 ── */
@@ -21087,10 +21122,10 @@ function clExcel(){
   const w1=XLSX.utils.aoa_to_sheet(sumAoa); w1['!cols']=[{wch:20},{wch:16},{wch:10},{wch:14}];
   XLSX.utils.book_append_sheet(wb,w1,'요약');
   if(c.lines){
-    const a=[['마감 행','거래명세서일','모델','두께','유리','구분','가로','세로','수량','평','평단가','보링','단가','공급가액','거래처 공급가액','연결된 발주서','발주수량','차이(마감-발주)','상태','A/S','메모','계산 확인']];
-    c.lines.forEach(L=>{ const r=clCalcLine(L,P,c.vendor);
+    const a=[['마감 행','거래명세서일','모델','두께','유리','구분','가로','세로','수량','평','평단가','보링','단가','공급가액','거래처 공급가액','연결된 발주서','발주수량','차이(마감-발주)','상태','A/S','메모','계산 확인','납품업체']];
+    const ck_=clLineKeys(c); c.lines.forEach((L,k_)=>{ const r=clCalcLine(L,P,c.vendor);
       a.push([L.row,L.date,L.model,L.thick,L.glass,L.kind,L.w||'',L.h||'',L.qty,r.py??'',r.pUnit??'',L.bore||'',r.unit==null?'':Math.round(r.unit*100)/100,Math.round(r.amt),Math.round(L.amtFile||0),
-        (L.po||[]).map(p=>`${p.date?p.date+" ":""}${p.file}${p.qty?" ("+p.qty+")":""}`).join('; ')||L.poText||'',L.poQty??'',L.diff??'',L.st,L.as?'유상 A/S':'',L.memo||'',r.flags.join(' · ')]); });
+        (L.po||[]).map(p=>`${p.date?p.date+" ":""}${p.file}${p.qty?" ("+p.qty+")":""}`).join('; ')||L.poText||'',L.poQty??'',L.diff??'',L.st,L.as?'유상 A/S':'',L.memo||'',r.flags.join(' · '),clLineClient(c,L,ck_[k_]).cl]); });
     const w2=XLSX.utils.aoa_to_sheet(a); w2['!cols']=[{wch:6},{wch:11},{wch:14},{wch:6},{wch:10},{wch:8},{wch:6},{wch:6},{wch:5},{wch:6},{wch:7},{wch:5},{wch:9},{wch:11},{wch:11},{wch:40},{wch:7},{wch:7},{wch:22},{wch:8},{wch:30},{wch:20}];
     XLSX.utils.book_append_sheet(wb,w2,'대조결과');
   }
