@@ -19349,7 +19349,9 @@ const OD_JA_MM2 = 90000;                 // 1자 = 300mm × 300mm
    종류 이름은 `odStmtKind()` 가 내는 이름과 같아야 합니다.
    `5T 백유리`(원/평) · `보링`(원/개)은 📒 거래처 월 마감(`clPrice`)만 씁니다 — 단가는 이 표 한 곳입니다. */
 const OD_VENDOR_PRICE = {
-  '대원유리': { '3.2T 백사틴 정규격': 1000, '3.2T 백사틴 비규격': 1300 },
+  '대원유리': { '3.2T 백사틴 정규격': 1000, '3.2T 백사틴 비규격': 1300,
+    /* 5T — 원/자, 장당 단가는 10원 단위 반올림 (사장님 2026-12-01 · 11월 판매처 원장 35줄로 맞춘 값). 3T 거울은 깔끔한 값이 안 나와 비워 둠 */
+    '5T 투명 비규격': 1800, '5T 브론즈 비규격': 2400, '5T 거울 비규격': 1900 },
   /* 5T 백유리 — 정규격 2,300 · 비규격 2,800 (사장님 2026-10-22). 정규격인지는 **사이즈**로 봅니다 — 발주탭 「5T 백유리 정규격」의 모델 사이즈(od5tStdSize) */
   '현성유리': { '3.2T 백사틴 정규격': 4300, '3.2T 백사틴 비규격': 5000, '5T 백유리 정규격': 2300, '5T 백유리 비규격': 2800, '보링': 1000 },
   /* 아름유리 — 사장님 표의 값(2026-10-13 「참조용」, 맞는지 미확인) → **추정**. 종류 이름은 odStmtKind 와 같아야 합니다. */
@@ -19437,6 +19439,11 @@ function odStmtKind(o,it,vendor){
     if(!col) return null;
     const std = /정규격/.test(t) && !/비규격/.test(t);
     return (col==='B' ? 'KB 빗면 5T 브론즈 ' : '에어힌지 5T 투명 ') + (std ? '정규격' : '비규격');
+  }
+  // 대원 5T 투명·브론즈 (사장님 2026-12-01) — 단가표 원/자
+  if(vendor==='대원유리' && /5\s*T/i.test(t) && !/백유리/.test(t)){
+    if(/브론즈/.test(t)) return '5T 브론즈 비규격';
+    if(/투명/.test(t)) return '5T 투명 비규격';
   }
   // 5T 백유리 — 정규격 사이즈면 정규격 단가, 아니면 비규격(사장님 2026-10-22 「정규격은 정규격 사이즈로」). 단가표에 있는 발주처(현성)만 값이 붙습니다
   if(/5\s*T\s*백유리/.test(t)) return od5tStdSize(it.w, it.h) ? '5T 백유리 정규격' : '5T 백유리 비규격';
@@ -19936,7 +19943,7 @@ function clKindOf(L,P,vendor){
 }
 function clExpPUnit(L,P,vendor){
   if(L.kind==='기타비용') return null;
-  if(L.d5) return null;    // 대원 5T·거울 — 앱에 단가가 아직 없어 거래처 금액 그대로(「단가 없음」)
+  if(L.d5) return (OD_VENDOR_PRICE[vendor]||{})[L.model+' 비규격']||null;    // 대원 5T·거울 — 원/자(없으면 「단가 없음」 = 거래처 금액)
   /* 📚 단가 이력(12-102) — 그 줄 날짜의 단가. 이 마감이 만든 이력은 「새 단가로 인정」 전까지 빼고 봅니다(P.src) */
   { const k=clPxKey(L, vendor); if(k){ const p=buyPriceOf(vendor, k.item, L.date, { exclude:P && P.src }); if(p!=null) return p; } }
   /* 아름유리 — 투명(에어힌지) · 브론즈(KB 빗면) × 정규격/비규격. 시그니처는 단가가 없어 거래처 금액 그대로(OD_VENDOR_PRICE 에 넣으면 셈) */
@@ -19961,6 +19968,7 @@ function clCalcLine(L,P,vendor){
     /* 거래처 평을 인정하는 발주처 — 앱 셈과 다르면 거래처 평으로 셉니다(줄에 표시) */
     if(CL_PY_ACCEPT.has(vendor) && L.pyFile>0 && Math.abs(L.pyFile-r.py)>0.005){ r.flags.push(`거래처 평 인정 ${L.pyFile} (앱 ${Math.round(r.py*100)/100})`); r.py=L.pyFile; r.pyAccepted=true; }
     r.unit=r.pUnit==null?null:r.py*r.pUnit+(L.bore||0)*(P.bore||0);
+    if(L.d5 && r.unit!=null) r.unit=Math.round(r.unit/10)*10;   // 대원 5T — 장당 단가 10원 단위
     if(r.pUnit==null) r.flags.push('단가 없음');
     if(L.pyFile!=null && Math.abs(L.pyFile-r.py)>0.005) r.flags.push(`평 ${L.pyFile} → ${r.py}`);
     if(L.pUnitFile && r.pUnit && L.pUnitFile!==r.pUnit) r.flags.push(`평단가 ${clWon(L.pUnitFile)} → ${clWon(r.pUnit)}`);
