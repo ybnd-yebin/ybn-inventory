@@ -2202,16 +2202,24 @@ function asPieceOf(it){
   if(m2){
     const type=m2[1], code=m2[2], num=m2[3];
     const tail=nm.slice(m2.index+m2[0].length).replace(/^\s*[LRM]?\s*_?\s*/,'').trim();
-    const piece=asPieceWord(tail);
+    let piece=asPieceWord(tail), label='';
     if(tail && !piece) return bad(`조각 「${tail}」 을 모름 — 확인 필요`);
     for(const [re] of AS_OLD_COLOR_CUT){ if(re.test(nm)) return bad('구형 모델번호 AS — 확인 필요'); }
     const rule=(typeof RULES!=='undefined' && RULES[code]) || null;
     if(!rule) return bad(`약어 ${code} 계산 규칙 없음 — 확인 필요`);
+    /* 목대 마이다(BLD1R·BLD1UA·BLD2R·BRWTI) — 상부마이다 = 목대(유리 없음) · 하부마이다 = 유리도어 그 자체 (12-22).
+       하부마이다로 오면 도어 하나를 통째로 만듭니다 (사장님 2026-12-01 「BLD1UA 6091 하부마이다 — 하부만 하면 됨」). */
+    const mok = piece && !rule.split && typeof OLD_STD_SIZE!=='undefined'
+      && Object.keys(OLD_STD_SIZE).some(k=>k.indexOf(code+' ')===0 && OLD_STD_SIZE[k].mokdae);
+    if(mok){
+      if(piece!=='하마이다') return bad(`${code} ${piece}(목대) — 유리 없음, 확인 필요`);
+      label='하부'; piece='';
+    }
     if(piece && !rule.split) return bad(`${code} 는 합적 도어가 아닌데 조각(${tail})으로 옴 — 확인 필요`);
     const sz=stdSizeOf(code, type, num, isEuro);
     if(!sz) return bad(`${type} ${code} ${num} 사이즈표에 없음 — 확인 필요`);
     return { code, type, euro:isEuro, name:nm, color:asColorOf(nm),
-             w:sz.w, h:sz.h, model:num, piece };
+             w:sz.w, h:sz.h, model:num, piece, label };
   }
   /* ③ 부속(힌지·피스 등) — 도어·유리가 없어 작업지시서 대상이 아닙니다. 띠에도 안 올립니다. */
   if(/힌지|피스|대표/.test(nm)) return {skip:true, why:'부속 — 도어·유리 없음', name:nm};
@@ -2226,12 +2234,12 @@ function asRowFields(asp){
   if(asp.oldStd) return { code:asp.code, type:'OB', w:0, h:0, euro:false, color:asp.color, oldStd:asp.oldStd };
   if(asp.asCut)  return { code:asp.code, type:asp.type, w:0, h:0, euro:!!asp.euro, color:asp.color, asCut:asp.asCut };
   return { code:asp.code, type:asp.type, w:asp.w, h:asp.h, euro:!!asp.euro, color:asp.color,
-           asPiece:asp.piece||'', stdLong:{ model:asp.model + (asp.piece ? ' ' + asp.piece.replace(/^(상|하)마이다$/,'$1부') : ''), as:true } };
+           asPiece:asp.piece||'', stdLong:{ model:asp.model + (asp.piece ? ' ' + asp.piece.replace(/^(상|하)마이다$/,'$1부') : (asp.label ? ' ' + asp.label : '')), as:true } };
 }
 function asPieceTxt(asp){
   if(asp.oldStd) return asp.code + ' ' + asp.oldStd.fw + '×' + asp.oldStd.fh;
   if(asp.asCut)  return asp.code + ' ' + asp.asCut.piece + ' ' + asp.asCut.fw + '×' + asp.asCut.fh;
-  return asp.type + ' ' + asp.code + ' ' + asp.model + (asp.piece ? ' ' + asp.piece : '');
+  return asp.type + ' ' + asp.code + ' ' + asp.model + (asp.piece ? ' ' + asp.piece : (asp.label ? ' ' + asp.label : ''));
 }
 /* AS 정규격 한 품목(공용 코드 아님) — `Euro700 Grace W/Cotton OB BD2R 6091 M` 처럼 모델번호로 옵니다.
    유로 도어가 아니면(글래스도어·부속 등) null → 예전처럼 이 화면 대상이 아닙니다. */
