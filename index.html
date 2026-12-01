@@ -2389,6 +2389,8 @@ body{font-family:'Noto Sans KR',sans-serif;background:var(--bg);color:var(--tx1)
 #pg-bas .chip.w{background:#fdf0dc;color:var(--warn)}
 #pg-bas .chip.b{background:#fdeceb;color:var(--bad)}
 #pg-bas .chip.n{background:var(--chip);color:var(--sub)}
+#pg-bas .chip.m{background:#e6effc;color:#1f5fbf;font-weight:700}
+#pg-bas .chip.m+.chip,#pg-bas .chip+.chip.m{margin-left:3px}
 #pg-bas .hint{color:var(--sub);font-size:12.5px;margin:6px 0 0}
 #pg-bas .mini{font-size:11.5px;color:var(--sub)}
 #pg-bas .empty{padding:26px;text-align:center;color:var(--sub);font-size:13.5px}
@@ -32452,7 +32454,7 @@ const SEED_NAMES={"BB1000108":"EURO5 베일화이트 하부장 새틴WH 도어 3
    묶음(SECS)마다 고친 때(_at)를 적어 두고, 시트에서 받을 때 **묶음마다 나중에 고친 쪽**이 이깁니다.
    예시 스냅샷(snaps)은 이 기기에만 둡니다 — 동기화에 안 실립니다. */
 const LS='ybn-bas-v1', LS_OLD='bas-vmi-v2';
-const SECS=['srm','counts','delivs','pos','close','returns','prices','names','slipSkip','poClose','disc'];
+const SECS=['srm','counts','delivs','pos','close','returns','prices','names','slipSkip','poClose','disc','poMake'];
 const SEED_PRICES={}, SEED_DELIVS=[], SEED_COUNTS={};   // 숫자는 이어받는 자료에 들어 있습니다(공개 저장소 — 코드에 안 적음)
 function _norm(s){
   s=s||{};
@@ -32464,6 +32466,8 @@ function _norm(s){
     // 잔량 종료 (2026-10-26 6단계) {오더번호|코드: {on, day, reason, qty, filled, rest, at, by, undoneAt}}
     // 납품 기록·발주 수량은 안 건드리는 「업무상 끝냄」 표시. 취소는 지우지 않고 on:false — 지우면 다른 기기의 옛 종료가 되살아납니다
     poClose:s.poClose||{},
+    // 제작중 (사장님 2026-12-01) {오더번호|코드: {on, at, by, since}} — 들어와서 만들고 있는 발주 표시만. 재고·마감 계산엔 안 씀. 풀면 지우지 않고 on:false
+    poMake:s.poMake||{},
     disc:s.disc||{},      // 단종 {코드: {on, at}} — 재고 표 맨 아래·경고·발주 시점에서 뺌 (2026-11-03). 지우지 않고 on:false
     srm:s.srm||{},       // 출고일 -> {asof, rows[]} · 창고에서 실제로 나간 물량
     close:s.close||{},    // 마감월 -> {at, rows{코드:{...}}} · 한샘이 보내온 마감내역 원본
@@ -32605,11 +32609,11 @@ function mergeFromSheet(r){
       if(behind){ _countsBehind=true; _discBehind=true; }   // 같은 길로 한 번 올림
       return;
     }
-    if(k==='poClose'){
+    if(k==='poClose'||k==='poMake'){
       /* 잔량 종료는 묶음 통째가 아니라 발주 줄마다 나중에 고친 쪽이 이깁니다 — 두 기기가 서로 다른 발주를 종료해도 둘 다 남게.
          시트에 이 묶음이 없으면(옛 판 기기가 덮어 올린 경우) 이 기기 것을 그대로 두고, 다시 올립니다 */
-      const rc=r.poClose||{}, lc=ST.poClose||(ST.poClose={});
-      let ch=0, behind=!r.poClose&&Object.keys(lc).length>0;
+      const rc=r[k]||{}, lc=ST[k]||(ST[k]={});
+      let ch=0, behind=!r[k]&&Object.keys(lc).length>0;
       Object.keys(rc).forEach(key=>{ const a=rc[key]; if(!a) return; const b=lc[key];
         if(!b || String(a.at||'')>String(b.at||'')){ lc[key]=a; ch++; } });
       Object.keys(lc).forEach(key=>{ const a=rc[key]; if(!a || String(lc[key].at||'')>String(a.at||'')) behind=true; });
@@ -34102,9 +34106,9 @@ function renderNow(){
       const md=s=>s?s.slice(5).replace('-','.'):'-';
       openHost.innerHTML=`<div class="bas-ords">`+open.map(r=>{
           const late=r.due&&r.due<TODAY;
-          const st=late?'<span class="chip b">납기 지남</span>':r.filled>0?'<span class="chip w">일부 납품</span>':'<span class="chip w">미납</span>';
+          const st=(late?'<span class="chip b">납기 지남</span>':r.filled>0?'<span class="chip w">일부 납품</span>':r.make?'':'<span class="chip w">미납</span>')+makeChip(r);
           return `<div class="bas-ord">
-            <div><div class="eb">${st}<span>${r.due?md(r.due)+' 납기':'납기 -'}</span></div>
+            <div><div class="eb">${st}<span>${r.due?md(r.due)+' 납기':'납기 -'}</span><button class="bas-lnk" style="margin-left:auto" onclick="BAS.poMakeToggle('${r.ord}','${r.code}')">${r.make?'제작중 풀기':'제작중'}</button></div>
               <div class="nm">${nameOf(r.code)}</div>
               <div class="mt"><span>${r.code}</span><span>오더 ${r.ord}</span><span>${md(r.odate)} 발주</span></div></div>
             <div class="bas-q"><div><small>발주</small><b>${r.qty}</b></div><div><small>납품</small><b>${r.filled||0}</b></div><div class="rem"><small>미납</small><b>${r.remain}</b></div></div>
@@ -34582,7 +34586,7 @@ function poWithRemain(){
   return Object.values(byCode).flat()
     .map(p=>{ const remain=Math.max(0,(p.qty||0)-p.filled), cl=closeOf(p.ord,p.code);
       // closed = 잔량 종료(남은 것이 있을 때만). 다 채워졌으면 종료 표시가 있어도 「전량 납품」
-      return {...p, remain, closed: remain>0 && cl ? cl : null}; })
+      return {...p, remain, closed: remain>0 && cl ? cl : null, make: remain>0 && !cl ? makeOf(p.ord,p.code) : null}; })
     .sort((a,b)=>String(b.odate).localeCompare(String(a.odate)));
 }
 /* ── 잔량 종료 (2026-10-26 6단계 — 바스_UI설계안.md 7번) ── */
@@ -34597,6 +34601,19 @@ function poStatus(r){
   return {k:'open', t:'미납', c:'w'};
 }
 const isOpenPo=r=>r.remain>0 && !r.closed;   // 미납 경고·납품할 발주 = 이것만
+/* 제작중 (사장님 2026-12-01 「들어와서 제작중인 걸 체크」) — 표시만. 미납·재고·월 마감 계산은 그대로.
+   다 납품되면(remain 0) 저절로 안 보이고, 잔량 종료해도 안 보입니다. 풀면 지우지 않고 on:false — 다른 기기의 옛 표시가 되살아나지 않게 */
+function makeOf(ord, code){ const m=(ST.poMake||{})[poKey(ord,code)]; return m&&m.on ? m : null; }
+const makeChip=r=>r.make?'<span class="chip m" title="'+(r.make.since?r.make.since.slice(5).replace('-','/')+'부터 ':'')+(r.make.by?String(r.make.by).replace(/[<>&"]/g,''):'')+'">제작중</span>':'';
+function poMakeToggle(ord, code){
+  const r=poWithRemain().find(x=>x.ord===ord&&x.code===code);
+  if(!r || r.remain<=0){ toast('남은 수량이 없는 발주입니다'); return; }
+  if(r.closed){ toast('잔량 종료한 발주입니다'); return; }
+  ST.poMake=ST.poMake||{};
+  const k=poKey(ord,code), on=!r.make, now=new Date().toISOString(), by=(typeof getActor==='function'?getActor():'')||'';
+  ST.poMake[k]=on?{on:true, since:TODAY, at:now, by}:Object.assign({}, ST.poMake[k]||{}, {on:false, at:now, by});
+  save(); refresh(); toast(on?`${nameOf(code)} — 제작중으로 표시했습니다`:`${nameOf(code)} — 제작중 표시를 풀었습니다`);
+}
 function _closeWrite(list, reason, day){
   const now=new Date().toISOString(), by=(typeof getActor==='function'?getActor():'')||'';
   ST.poClose=ST.poClose||{};
@@ -34706,12 +34723,13 @@ function renderPos(){
   const flt=$b('poFlt');
   if(flt){
     // 미납(미납·일부 납품) · 잔량 종료 · 납품완료 · 전체 — 보이기만 거릅니다
-    const F=[['open','미납',openN],['closed','잔량 종료',closedN],['done','납품완료',all.filter(r=>r.remain<=0).length],['all','전체',all.length]];
-    flt.innerHTML=all.length?F.filter(([k,,n])=>k!=='closed'||n||_poFlt==='closed').map(([k,t,n])=>`<button class="${_poFlt===k?'on':''}" onclick="BAS.setPoFilter('${k}')">${t} ${n}</button>`).join(''):'';
+    const makeN=opens.filter(r=>r.make).length;
+    const F=[['open','미납',openN],['make','제작중',makeN],['closed','잔량 종료',closedN],['done','납품완료',all.filter(r=>r.remain<=0).length],['all','전체',all.length]];
+    flt.innerHTML=all.length?F.filter(([k,,n])=>(k!=='closed'&&k!=='make')||n||_poFlt===k).map(([k,t,n])=>`<button class="${_poFlt===k?'on':''}" onclick="BAS.setPoFilter('${k}')">${t} ${n}</button>`).join(''):'';
   }
   if(!all.length){ host.innerHTML='<div class="empty">아직 넣은 발주가 없습니다. 위 「📥 바스 오더 넣기」에 P/O 표를 붙여넣어 주세요.</div>'; return; }
-  const rows=all.filter(r=>_poFlt==='all'||(_poFlt==='open'?isOpenPo(r):_poFlt==='closed'?!!r.closed:r.remain<=0));
-  if(!rows.length){ host.innerHTML=`<div class="empty">${_poFlt==='open'?'미납 발주가 없습니다. 들어온 발주는 모두 납품됐습니다.':_poFlt==='closed'?'잔량 종료한 발주가 없습니다.':'납품을 마친 발주가 아직 없습니다.'}</div>`; return; }
+  const rows=all.filter(r=>_poFlt==='all'||(_poFlt==='open'?isOpenPo(r):_poFlt==='make'?(isOpenPo(r)&&!!r.make):_poFlt==='closed'?!!r.closed:r.remain<=0));
+  if(!rows.length){ host.innerHTML=`<div class="empty">${_poFlt==='open'?'미납 발주가 없습니다. 들어온 발주는 모두 납품됐습니다.':_poFlt==='make'?'제작중으로 표시한 발주가 없습니다.':_poFlt==='closed'?'잔량 종료한 발주가 없습니다.':'납품을 마친 발주가 아직 없습니다.'}</div>`; return; }
   // 같은 오더에 남은 품목이 둘 이상이면 「오더 남은 것 모두 종료」 단추를 붙입니다
   const multi={}; opens.forEach(r=>{ multi[r.ord]=(multi[r.ord]||0)+1; });
   host.innerHTML=`<table><thead><tr>
@@ -34722,7 +34740,7 @@ function renderPos(){
     </tr></thead><tbody>`+
     rows.map(r=>{
       const ps=poStatus(r), done=ps.k==='done', closed=ps.k==='closed';
-      const chip=`<span class="chip ${ps.c}">${ps.t}</span>`;
+      const chip=(r.make&&ps.k==='open'?'':`<span class="chip ${ps.c}">${ps.t}</span>`)+makeChip(r);
       let ship;
       const md=s=>s?s.slice(5).replace('-','/'):'';
       if(done) ship=r.lastShip?`<span class="mini"><b style="color:var(--good)">${md(r.lastShip)}</b> 납품</span>`:'<span class="mini">—</span>';
@@ -34733,7 +34751,7 @@ function renderPos(){
              <input type="number" id="bas-poq-${r.ord}-${r.code}" value="${r.remain}" title="실제로 보낸 수량"
                  style="width:58px;padding:4px;text-align:center;font-size:12px;font-weight:700;border:1px solid var(--line);border-radius:6px;background:var(--panel2);color:var(--txt)">
              <button class="primary" style="padding:6px 14px;font-size:12.5px" onclick="BAS.poShip('${r.ord}','${r.code}')">납품함</button>
-             <div class="bas-shipx"><button class="bas-lnk" title="남은 수량을 보내지 않고 이 발주를 끝냅니다 — 납품 기록·재고·월 마감은 그대로" onclick="BAS.poClose('${r.ord}','${r.code}')">잔량 종료</button>${multi[r.ord]>1?`
+             <div class="bas-shipx"><button class="bas-lnk" title="들어와서 만들고 있는 발주로 표시합니다 — 재고·마감 계산은 그대로" onclick="BAS.poMakeToggle('${r.ord}','${r.code}')">${r.make?'제작중 풀기':'제작중'}</button> · <button class="bas-lnk" title="남은 수량을 보내지 않고 이 발주를 끝냅니다 — 납품 기록·재고·월 마감은 그대로" onclick="BAS.poClose('${r.ord}','${r.code}')">잔량 종료</button>${multi[r.ord]>1?`
              · <button class="bas-lnk" title="이 오더의 남은 품목을 한꺼번에 끝냅니다" onclick="BAS.poCloseOrder('${r.ord}')">오더 전체 종료</button>`:''}</div>`;
       // 칸마다 이름(c-…)·꼬리표(data-l) — 좁은 화면에서 표 대신 카드로 보이게(2026-10-26 5단계, CSS 만으로)
       return `<tr class="po-row"${done||closed?' style="opacity:.6"':''}>
@@ -35322,7 +35340,7 @@ $b('dShip').value=TODAY;
 $b('closeMonth').value=ym(TODAY);
 
 function open(){ try{ refresh(); }catch(e){ console.error('[바스재고]', e); toast('⚠ 바스 화면을 그리다 멈췄습니다'); } }
-return {setDisc, gjPreview, gjDisc, gjApply, open, goTab, goCard, toggleSub, setPoFilter, poClose, poCloseOrder, poCloseUndo, forSync, mergeFromSheet, importOld, importOldFile, state:()=>ST, srmDelManual, srmDelDay, setCount, delSnap, setDelivRef, delDelivAt, toggleOrder, poSetDate, poShip, poDel, setReturn, toggleRet, stToggle, setPrice, srmShiftMonth, slipAdd, slipAddAll, slipSkip, slipSkipAllChk, slipUnskip, slipToggle, slipRows, cmpSetView, cmpToggle};
+return {setDisc, gjPreview, gjDisc, gjApply, open, goTab, goCard, toggleSub, setPoFilter, poClose, poCloseOrder, poCloseUndo, poMakeToggle, forSync, mergeFromSheet, importOld, importOldFile, state:()=>ST, srmDelManual, srmDelDay, setCount, delSnap, setDelivRef, delDelivAt, toggleOrder, poSetDate, poShip, poDel, setReturn, toggleRet, stToggle, setPrice, srmShiftMonth, slipAdd, slipAddAll, slipSkip, slipSkipAllChk, slipUnskip, slipToggle, slipRows, cmpSetView, cmpToggle};
 })();
 </script>
 <!-- ══ 🧭 대분류·소분류 메뉴 (1차 UI 개편 2026-10-23) — CLAUDE.md 12-67 ══
