@@ -974,7 +974,7 @@ function groupLabel(g){return {OIDO:'오이도 창고물',GRAY:'그레이박스'
 // snapshot = { asof:'2026-06-25', loadedAt:ts, rows:[ {code,name,vendor,group, byDate:{'2026-06-25':n,...}, total} ] }
 function load(){
   let s;
-  try{ s = JSON.parse(localStorage.getItem(LS_KEY))||[]; }catch(e){ return []; }
+  try{ s = JSON.parse(ybnUnz(localStorage.getItem(LS_KEY)))||[]; }catch(e){ return []; }
   // 저장된 스냅샷의 리드타임을 현재 규칙으로 다시 계산한다.
   //   → 리드타임을 고쳐도 예시를 다시 올릴 필요가 없다.
   LEAD_FIXED_ON_LOAD = recomputeLeadSnaps(s);
@@ -987,9 +987,11 @@ function load(){
   }
   return s;
 }
-function save(s){ localStorage.setItem(LS_KEY, JSON.stringify(s)); syncBasBridge(s); setTimeout(syncYesiNeed, 0); }
+function save(s){ localStorage.setItem(LS_KEY, ybnPack(JSON.stringify(s))); syncBasBridge(s); setTimeout(syncYesiNeed, 0); }   // 압축해 담음(2026-12-01 저장함 71% — 스냅샷이 3.68MB 로 절반)
 let LEAD_FIXED_ON_LOAD = 0;   // 불러올 때 리드타임이 교정된 행 수 (안내용)
 let SNAPS = load();
+/* 예전에 그대로 담긴 스냅샷은 열 때 한 번 압축해 다시 담습니다 — 내용은 글자 하나 안 바꿈(2026-12-01) */
+setTimeout(()=>{ try{ const r=localStorage.getItem(LS_KEY)||''; if(r.length>20000 && r.slice(0,3)!=='Z1:'){ const z=ybnPack(r); if(z!==r){ localStorage.setItem(LS_KEY, z); console.log('[예시 스냅샷] 압축', r.length, '→', z.length); } } }catch(e){ console.warn('[예시 스냅샷] 압축 못 함', e); } }, 0);
 // ※ 여기서 save()를 부르지 않는다.
 //   save()는 syncBasBridge()를 타고 BAS_BRIDGE_KEY(아래쪽 const)를 건드리는데,
 //   이 시점엔 아직 초기화 전이라 TDZ 오류가 난다. 게다가 저장할 이유도 없다 —
@@ -2135,6 +2137,30 @@ function ybnUnz(s){
   const l=parts.join(''), u=new Uint8Array(l.length);
   for(let i=0;i<l.length;i++) u[i]=l.charCodeAt(i);
   return new TextDecoder().decode(u);
+}
+/* 압축해 담기 — index.html 의 ybnZ·ybnPack 과 같은 함수(2026-12-01 예시 스냅샷 3.68MB). 줄어들 때만, 창에서 처음 한 번은 풀어서 같은지 본 뒤에만. */
+function ybnZ(str){
+  const b=new TextEncoder().encode(String(str)), MAX=0xD700, dict=new Map();
+  for(let i=0;i<256;i++) dict.set(String.fromCharCode(i), i);
+  let next=256, w='', codes=[];
+  for(let i=0;i<b.length;i++){
+    const c=String.fromCharCode(b[i]), wc=w+c;
+    if(dict.has(wc)){ w=wc; continue; }
+    codes.push(dict.get(w)); if(next<MAX) dict.set(wc, next++); w=c;
+  }
+  if(w) codes.push(dict.get(w));
+  let out='Z1:';
+  for(let i=0;i<codes.length;i+=8192) out+=String.fromCharCode.apply(null, codes.slice(i,i+8192).map(k=>k+0x100));
+  return out;
+}
+var _ybnZOk = null;
+function ybnPack(json){
+  if(_ybnZOk === false || json.length < 20000) return json;
+  try{
+    const z = ybnZ(json);
+    if(_ybnZOk === null){ _ybnZOk = (ybnUnz(z) === json); if(!_ybnZOk){ console.warn('[압축] 풀어 본 것이 달라 이 창에서는 압축하지 않습니다'); return json; } }
+    return z.length < json.length ? z : json;
+  }catch(e){ console.warn('[압축] 실패 — 그대로 담습니다', e); _ybnZOk = false; return json; }
 }
 const APP_DELIV_KEY = 'ybn-deliv-v1';
 const APP_DELIV_DEL_KEY = 'ybn-deliv-del-v1';   // 앱에서 지운 납품서 묘비
