@@ -20853,7 +20853,7 @@ const CL_ACT={
   O:[['ok','확인함'],['carry','다음 달 마감에 들어옴'],['edge','지난달 마감에 들어감'],['void','발주 안 함 · 취소된 발주'],['ask','업체 문의 (청구 빠짐)']]
 };
 const CL_ACT_LABEL={}; Object.values(CL_ACT).forEach(a=>a.forEach(([k,l])=>{ if(!CL_ACT_LABEL[k]) CL_ACT_LABEL[k]=l; }));
-CL_ACT_LABEL.ask='업체 문의';
+CL_ACT_LABEL.ask='업체 문의'; CL_ACT_LABEL.check='먼저 확인';   // check = 추천 그대로 옮기지 않는 안내(④ 입고 기록 없는 발주)
 const CL_SEC_NAME={A:'① 수량 다름',B:'② 따로 보는 품목',D:'③ 금액 다름 — 우리가 손해 보는 줄',O:'④ 업체 마감에 없는 우리 발주',F:'⑤ 차감이 안 온 불량'};
 var clSel=null;   // 지금 체크한 줄 (저장 안 함) — var: 화면을 막 그릴 때 먼저 불려도 되게
 function clSzKey(w,h){ w=+w||0; h=+h||0; return Math.min(w,h)+'x'+Math.max(w,h); }
@@ -20973,8 +20973,15 @@ function clReview(c){
       if(e.date<rg.from || e.date>rg.to) return;
       const left=e.left-(usedHere[e.uid]||usedHere[e.oid+'#'+e.i]||0); if(left<=0) return;
       const o=byId.get(e.oid)||{}, it=(o.items||[])[e.i]||{};
-      out.O.push({id:'O|'+(e.uid||e.oid+'#'+e.i), date:e.date, w:+it.w, h:+it.h, qty:left, file:e.file, pname:it.pname||'',
-        hint: last3.has(e.date)||e.date>=_addBizDays(rg.to,-2) ? {a:'carry',t:'마감 끝 무렵 발주 — 다음 달 마감에 들어올 것'} : null});
+      /* 입고 — 이 발주가 실제로 들어왔는지 (사장님 2026-12-02 「발주하려다 취소한 것인지 확인」).
+         손으로 체크한 입고 = 물건이 왔는데 청구가 빠진 것 · 미입고·자동·지난 발주 넣기 = 실제로 왔는지 모름(취소했을 수도) */
+      const rb=it.recvBy||'', recv=!it.received ? {t:'미입고',c:'#dc2626',k:'none'}
+        : (it.auto||rb==='auto') ? {t:'자동 입고',c:'#ea6c00',k:'auto'}
+        : rb==='past-import' ? {t:'지난 발주 넣기',c:'#ea6c00',k:'auto'}
+        : {t:'입고 체크 '+clMd(it.recvDate||''),c:'#16a34a',k:'hand'};
+      const endHint = last3.has(e.date)||e.date>=_addBizDays(rg.to,-2) ? {a:'carry',t:'마감 끝 무렵 발주 — 다음 달 마감에 들어올 것'} : null;
+      out.O.push({id:'O|'+(e.uid||e.oid+'#'+e.i), date:e.date, w:+it.w, h:+it.h, qty:left, file:e.file, pname:it.pname||'', recv,
+        hint: endHint || (recv.k==='hand' ? {a:'ask',t:'입고 체크한 물건 — 업체가 청구를 빠뜨렸을 수 있음'} : {a:'check',t:'실제로 들어왔는지 기록 없음 — 발주하려다 취소했으면 「발주 안 함」, 들어왔으면 「업체 문의」'})});
     }));
     out.O.sort((a,b)=>a.date.localeCompare(b.date));
   }catch(e){ console.warn('[정리 ④]', e); }
@@ -21074,7 +21081,7 @@ function clResMove(sec){
 function clResHint(sec){
   const c=clCur(); if(!c||clLocked(c)) return;
   const R=clReview(c), res=c.res||{};
-  const list=R[sec].filter(x=>!res[x.id] && x.hint && x.hint.a!=='ask');
+  const list=R[sec].filter(x=>!res[x.id] && x.hint && x.hint.a!=='ask' && x.hint.a!=='check');
   if(!list.length) return;
   list.forEach(x=>clResPut(c,x.id,x.hint.a,x.hint.t));
   clTouch(c); clRender(); showToast(`✓ 추천 그대로 ${list.length}건 옮겼습니다`);
@@ -21127,7 +21134,7 @@ function clReviewHtml(c,lock){
       <a href="#cl-sec-C" onclick="event.preventDefault();var e=document.getElementById('cl-sec-C');if(e)e.scrollIntoView({behavior:'smooth',block:'start'})" style="text-decoration:none;font-size:11px;font-weight:700;padding:4px 9px;border-radius:999px;border:1px solid var(--b1);color:var(--tx2)">✓ 확인칸 ${nRes}</a></div>`;
   const actBar=(sec,list)=>{
     if(lock||!list.length) return '';
-    const nHint=list.filter(x=>x.hint && x.hint.a!=='ask').length;
+    const nHint=list.filter(x=>x.hint && x.hint.a!=='ask' && x.hint.a!=='check').length;
     const nSel=list.filter(x=>clSel.has(x.id)).length;
     return `<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0">
         <label style="font-size:11px;display:flex;gap:4px;align-items:center"><input type="checkbox"${nSel&&nSel===list.length?' checked':''} onchange="clSelAll('${sec}',this.checked)">전체</label>
@@ -21161,8 +21168,8 @@ function clReviewHtml(c,lock){
   const G=R.G, gSum=G.reduce((s,x)=>s+x.gain,0);
   const gainHtml=G.length?`<details style="margin:-4px 0 10px;font-size:11px"><summary style="cursor:pointer;color:var(--tx3)">💡 우리에게 유리한 차이 ${G.length}줄 · ${clWon(gSum)}원 — 처리 안 해도 됩니다 (참고만)</summary>
       ${G.map(x=>`<div style="padding:3px 0;border-top:1px solid var(--b1)">${clItemLabel(x)} · 앱 ${clWon(x.r.amtCalc)}원 · <span style="color:#16a34a">−${clWon(x.gain)}</span> ${clEsc(x.why)}</div>`).join('')}</details>`:'';
-  const secO=sec('O',CL_SEC_NAME.O,O,[['',0],['발주일',0],['발주서',0],['규격',1],['남은 수량',1],['추천',0]],
-    x=>`<tr style="border-top:1px solid var(--b1)"><td style="${P2}">${ck(x)}</td><td style="${P2}white-space:nowrap">${clMd(x.date)}</td><td style="${P2}">${clEsc(x.file)}${x.pname?`<div style="font-size:9.5px;color:var(--tx3)">${clEsc(x.pname)}</div>`:''}</td><td style="${N}">${x.w}×${x.h}</td><td style="${N}font-weight:700">${x.qty}</td><td style="${P2}font-size:10.5px">${hintTd(x)}</td></tr>`,
+  const secO=sec('O',CL_SEC_NAME.O,O,[['',0],['발주일',0],['발주서',0],['규격',1],['남은 수량',1],['입고',0],['추천',0]],
+    x=>`<tr style="border-top:1px solid var(--b1)"><td style="${P2}">${ck(x)}</td><td style="${P2}white-space:nowrap">${clMd(x.date)}</td><td style="${P2}">${clEsc(x.file)}${x.pname?`<div style="font-size:9.5px;color:var(--tx3)">${clEsc(x.pname)}</div>`:''}</td><td style="${N}">${x.w}×${x.h}</td><td style="${N}font-weight:700">${x.qty}</td><td style="${P2}white-space:nowrap;font-size:10.5px;font-weight:700;color:${x.recv?x.recv.c:'var(--tx3)'}">${x.recv?clEsc(x.recv.t):'-'}</td><td style="${P2}font-size:10.5px">${hintTd(x)}</td></tr>`,
     '마감 기간 안 발주가 모두 마감에 들어왔습니다', `마감 기간 ${clMd(odStmtRange(c.ym,c.vendor).from)}~${clMd(odStmtRange(c.ym,c.vendor).to)} 발주 중 어느 달 마감에도 안 잡힌 수량입니다.`);
   const secF=R.F.length?sec('F',CL_SEC_NAME.F,F,[['',0],['불량 적은 날',0],['발주서 · 처리',0],['규격',1],['불량',1],['추천',0]],
     x=>`<tr style="border-top:1px solid var(--b1)"><td style="${P2}">${ck(x)}</td><td style="${P2}white-space:nowrap">${clMd(x.date)}</td><td style="${P2}">${clEsc(x.file)}<div style="font-size:9.5px;color:#dc2626">${clEsc(x.pname)}</div></td><td style="${N}">${x.w}×${x.h}</td><td style="${N}font-weight:700;color:#dc2626">${x.qty}</td><td style="${P2}font-size:10.5px">${hintTd(x)}</td></tr>`,
