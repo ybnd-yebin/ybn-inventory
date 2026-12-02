@@ -35629,7 +35629,20 @@ $b('snapDate').value=TODAY;
 $b('dShip').value=TODAY;
 $b('closeMonth').value=ym(TODAY);
 
-function open(){ try{ refresh(); }catch(e){ console.error('[바스재고]', e); toast('⚠ 바스 화면을 그리다 멈췄습니다'); } }
+/* 2026-12-02 오더번호 칸에 SRM 표 한 줄이 통째로 들어간 발주 바로잡기 (사장님이 SRM 목록으로 확인한 번호). 납품 기록의 오더번호도 같이 */
+const ORD_FIX=[{code:'BB1000112', odate:'2026-11-10', qty:40, ord:'5100668286'}];
+function fixGarbledOrd(){
+  const map={}; let ch=0;
+  (ST.pos||[]).forEach(p=>{ if(!/	/.test(String(p.ord||''))) return;
+    const f=ORD_FIX.find(x=>x.code===p.code&&x.odate===p.odate&&+x.qty===+p.qty); if(!f) return;
+    map[p.ord]=f.ord; p.ord=f.ord; ch++; });
+  (ST.delivs||[]).forEach(d=>{ if(!d.ref||!/	/.test(String(d.ref))) return;
+    const to=map[d.ref]||(ORD_FIX.find(x=>x.code===d.code&&+x.qty===+d.qty&&String(d.ref).indexOf(x.code)>=0)||{}).ord;
+    if(to){ d.ref=to; ch++; } });
+  if(ch) save();
+  return ch;
+}
+function open(){ try{ fixGarbledOrd(); refresh(); }catch(e){ console.error('[바스재고]', e); toast('⚠ 바스 화면을 그리다 멈췄습니다'); } }
 return {setDisc, gjPreview, gjDisc, gjApply, gjFile, open, goTab, goCard, toggleSub, setPoFilter, poClose, poCloseOrder, poCloseUndo, poMakeToggle, forSync, mergeFromSheet, importOld, importOldFile, state:()=>ST, srmDelManual, srmDelDay, setCount, delSnap, setDelivRef, delDelivAt, toggleOrder, poSetDate, poShip, poDel, setReturn, toggleRet, stToggle, setPrice, srmShiftMonth, slipAdd, slipAddAll, slipSkip, slipSkipAllChk, slipUnskip, slipToggle, slipRows, cmpSetView, cmpToggle};
 })();
 </script>
