@@ -22093,6 +22093,7 @@ function renderOdImgList(){
         <div style="font-size:12px;color:var(--acc4);line-height:1.7">⚠ 읽지 못했습니다<br><span style="font-size:11px;color:var(--tx2)">${j.err||''}</span></div></div>`;
     }
     const R=j.res, chk=odImgCheck(R), id=j.id;
+    if(R.client==null) R.client=(R.rows.find(r=>r.client)||{}).client||'';   // 업체명 — 이미지에서 읽은 것을 처음 값으로 (사장님 2026-12-02 「업체명 칸 넣어줘」)
     const badge=(t,c)=>`<span style="font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:8px;background:${c}1f;color:${c}">${t}</span>`;
     const badges=[
       chk.totalOk===true ? badge(`✓ 총 수량 ${R.total} 맞음`,'#2ea043')
@@ -22124,6 +22125,7 @@ function renderOdImgList(){
             <span>발주처</span>${inp(R.vendor,`odImgSet('${id}','vendor',this.value)`,'100%')}
             <span>발주일</span><input type="date" value="${R.date}" onchange="odImgSet('${id}','date',this.value)" style="padding:4px 5px;font-size:12px;border:1px solid var(--b2);border-radius:5px;background:var(--s2);color:var(--tx1)">
             <span>종류</span>${inp(R.type,`odImgSet('${id}','type',this.value)`,'100%')}
+            <span>업체명</span><span>${inp(R.client,`odImgSet('${id}','client',this.value)`,'240px',R.client?'':';border-color:#ea6c00')}${R.client?'':' <span style="color:#ea6c00;font-size:10.5px">못 읽었습니다 — 적어 주십시오 (예: 한샘 · 케비넥스)</span>'}</span>
           </div>
           <div style="margin-top:6px;display:flex;gap:4px;flex-wrap:wrap">${badges}</div>
         </div></div>
@@ -22151,7 +22153,7 @@ function odImgApply(){
       id:'od_'+Date.now()+'_'+Math.random().toString(36).slice(2,6),
       vendor:R.vendor, type:R.type||'', thick:'', title:R.type||'',
       date:R.date, due:(R.rows.find(r=>r.due)||{}).due||'',
-      client:(R.rows.find(r=>r.client)||{}).client||'',
+      client:(R.client!=null ? String(R.client).trim() : (R.rows.find(r=>r.client)||{}).client)||'',
       createdAt:new Date().toISOString(), by:getActor()||'',
       src:'image-import', srcSheet:j.name,
       items:R.rows.map(r=>({ w:r.w, h:r.h, qty:r.qty, pname:r.pname, bigo:r.bigo||'',
