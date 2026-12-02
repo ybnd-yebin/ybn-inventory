@@ -18012,6 +18012,7 @@ document.addEventListener('paste', e=>{
     .filter(it=>it.kind==='file' && /^image\//.test(it.type)).map(it=>it.getAsFile()).filter(Boolean);
   if(!imgs.length) return;
   e.preventDefault();
+  e.stopImmediatePropagation();   // 창을 연 뒤 창 쪽 붙여넣기(아래)가 같은 이미지를 또 담아 두 장이 되던 것 (사장님 2026-12-02)
   odImgOpen(); odImgAddFiles(imgs);
 });
 
