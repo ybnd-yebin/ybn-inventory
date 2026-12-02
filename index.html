@@ -20402,6 +20402,9 @@ function clAutoMatch(c){
         cand=[...new Set([...cand, ...(pool[L.glassCls+'|'+L.h+'|'+L.w]||[])])]
           .sort((a,b)=>((b.date.slice(0,7)===ym)-(a.date.slice(0,7)===ym)) || (a.date.slice(0,7)===ym ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date)));
       }
+      /* 비규격 — 그때그때 사이즈를 맞춰 내는 것이라 **입고일에 가장 가까운(늦은) 발주부터** (사장님 2026-12-02).
+         예전처럼 오래된 것부터 가져가면 8월에 남은 수량을 11월 줄이 먹고, 정작 11/5 발주는 「마감에 없는 발주」로 남았습니다. 정규격은 예전대로 오래된 것부터 */
+      else if(L.kind==='비규격') cand=[...cand].sort((a,b)=>b.date.localeCompare(a.date));
       cand.forEach(e=>{
         if(need<=0 || e.left<=0 || e.date>L.date) return;
         const take=Math.min(need,e.left); e.left-=take; need-=take;
