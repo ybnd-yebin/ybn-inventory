@@ -24118,8 +24118,19 @@ function hsCloseDate(v){
 function hsCloseNum(v){ if(typeof v==='number') return v; const n=Number(String(v||'').replace(/[,\s원]/g,'')); return isFinite(n)?n:0; }
 /* 엑셀 → { sheet, rows:[[gr,code,qty,price,amt,po,wh]], names } — 시트마다 위 12줄에서 머리줄을 찾고 줄이 가장 많은 시트를 씁니다.
    묶어 보기로 뽑은 파일은 자재·자재명·Vendor 가 첫 줄에만 있어 빈 칸은 윗줄 값을 이어 씁니다. 합계·요약 줄은 뺍니다. */
+/* 한샘이 「.xls」로 보내는 가마감 파일은 엑셀이 아니라 탭으로 나눈 글자(EUC-KR)입니다(2026-12-01 드림·와이비 가마감).
+   그대로 읽으면 한글 머리글이 깨져 「자재」를 못 찾으므로, 엑셀(PK·D0CF) 꼴이 아니면 글자로 풀어 읽습니다. UTF-8 로 깨끗이 풀리면 그대로. */
+function hsCloseBook(buf){
+  const b=new Uint8Array(buf);
+  const isZip=b[0]===0x50&&b[1]===0x4B, isOle=b[0]===0xD0&&b[1]===0xCF;
+  if(isZip||isOle) return XLSX.read(buf,{type:'array'});
+  let s; try{ s=new TextDecoder('utf-8',{fatal:true}).decode(b); }catch(e){ s=new TextDecoder('euc-kr').decode(b); }
+  if(/^\s*</.test(s)) return XLSX.read(s,{type:'string'});   // HTML 표로 저장된 파일
+  const rows=s.replace(/^﻿/,'').split(/\r?\n/).filter(l=>l.length).map(l=>l.split('\t'));
+  const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), 'Sheet1'); return wb;
+}
 function hsCloseParse(buf){
-  const wb=XLSX.read(buf,{type:'array'}); let best=null;
+  const wb=hsCloseBook(buf); let best=null;
   wb.SheetNames.forEach(sn=>{
     /* 엑셀이 칸 범위를 A1:XFD(16,384칸)로 적어 둔 파일이 있습니다(0707 정리본) — 그대로 읽으면 멈추므로 앞 40칸만 */
     const ws=wb.Sheets[sn]; if(ws && ws['!ref']){ const rg=XLSX.utils.decode_range(ws['!ref']); if(rg.e.c>39){ rg.e.c=39; ws['!ref']=XLSX.utils.encode_range(rg); } }
@@ -24176,17 +24187,26 @@ async function hsCloseUpload(inp){
   hsCloseFillWh(p.rows);
   const by={}; p.rows.forEach(r=>{ (by[r[0].slice(0,7)]=by[r[0].slice(0,7)]||[]).push(r); });
   const yms=Object.keys(by).sort(), lastYm=sellYmShift(todayStr().slice(0,7),-1);
-  const plan=yms.map(ym=>{ const old=hsClose[ym], rec={rows:by[ym]}, s=hsCloseSummary(rec);
-    const kind= old ? '정마감' : (ym>=lastYm ? '가마감' : '정마감');
-    return { ym, old, s, kind }; });
+  /* 한샘이 업체마다 따로 보내는 파일(드림하이텍 = 바스 · 와이비앤디) — 이 파일에 없는 쪽(바스/와이비) 줄은 그 달 것 그대로 둡니다.
+     예전에는 나중 파일이 그 달을 통째로 덮어 먼저 넣은 업체 줄이 사라졌습니다. 이 파일에 든 쪽 줄만 갈아끼웁니다. */
+  const grpOf=r=>r[6]==='bas'?'bas':'yb', fileGrp=new Set(p.rows.map(grpOf));
+  const plan=yms.map(ym=>{ const old=(hsClose[ym]&&!hsClose[ym].del)?hsClose[ym]:null;
+    const oldRows=(old&&old.rows)||[], keep=oldRows.filter(r=>!fileGrp.has(grpOf(r)));
+    const fill= !!old && oldRows.length>0 && keep.length===oldRows.length;   // 다른 업체 몫만 있던 달에 채워 넣음
+    const rows=by[ym].concat(keep), rec={rows}, s=hsCloseSummary(rec);
+    const kind= fill ? old.kind : (old ? '정마감' : (ym>=lastYm ? '가마감' : '정마감'));
+    return { ym, old, s, kind, rows, keep:keep.length, fill, noRows: !!old && !old.rows }; });
   const msg=plan.map(x=>`· ${+x.ym.slice(0,4)}년 ${+x.ym.slice(5,7)}월 — ${x.s.n}줄 · ${x.s.amt.toLocaleString('ko-KR')}원 → ${x.kind}`
-    +(x.old?` (지금 ${x.old.kind} ${Math.round(x.old.amt||0).toLocaleString('ko-KR')}원 · 차이 ${(x.s.amt-Math.round(x.old.amt||0)).toLocaleString('ko-KR')}원)`:'')).join('\n');
-  if(!confirm(`한샘 마감 파일을 넣습니다 — ${file.name}\n\n${msg}\n\n이미 있는 달은 새 파일로 바뀝니다(가마감이었으면 사본을 남깁니다).`)) return;
+    +(x.fill?` (먼저 넣은 ${fileGrp.has('bas')?'와이비앤디':'드림하이텍(바스)'} ${x.keep}줄과 합침)`
+      :x.old?` (지금 ${x.old.kind} ${Math.round(x.old.amt||0).toLocaleString('ko-KR')}원 · 차이 ${(x.s.amt-Math.round(x.old.amt||0)).toLocaleString('ko-KR')}원${x.keep?` · ${fileGrp.has('bas')?'와이비앤디':'바스'} ${x.keep}줄은 그대로`:''})`:'')
+    +(x.noRows?'\n   ⚠ 이 달은 다른 기기에서 넣어 이 기기에 줄이 없습니다 — 다른 업체 파일도 이 기기에서 다시 넣어 주십시오':'')).join('\n');
+  if(!confirm(`한샘 마감 파일을 넣습니다 — ${file.name}\n\n${msg}\n\n이미 있는 달은 이 파일에 든 업체 줄만 바뀝니다(가마감이었으면 사본을 남깁니다).`)) return;
   const at=new Date().toISOString(), by_=(typeof getActor==='function'&&getActor())||'';
   plan.forEach(x=>{
-    if(x.old && x.old.kind==='가마감' && x.old.rows) hsClosePre[x.ym]=x.old;
-    const names={}; by[x.ym].forEach(r=>{ if(p.names[r[1]]) names[r[1]]=p.names[r[1]]; });
-    hsClose[x.ym]=Object.assign({ kind:x.kind, file:file.name, sheet:p.sheet, at, by:by_, rows:by[x.ym], names }, x.s);
+    if(x.old && !x.fill && x.old.kind==='가마감' && x.old.rows) hsClosePre[x.ym]=x.old;
+    const names=Object.assign({}, (x.old&&x.old.names)||{}); by[x.ym].forEach(r=>{ if(p.names[r[1]]) names[r[1]]=p.names[r[1]]; });
+    const fname= x.fill&&x.old.file && x.old.file!==file.name ? x.old.file+' + '+file.name : file.name;
+    hsClose[x.ym]=Object.assign({ kind:x.kind, file:fname, sheet:p.sheet, at, by:by_, rows:x.rows, names }, x.s);
   });
   hsCloseSave(); renderLgSummary();
   showToast(`🧾 한샘 마감 ${plan.map(x=>+x.ym.slice(5,7)+'월 '+x.kind).join(' · ')} 넣었습니다`);
