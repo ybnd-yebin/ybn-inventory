@@ -2701,7 +2701,7 @@ body{font-family:'Noto Sans KR',sans-serif;background:var(--bg);color:var(--tx1)
     <div class="bas-ph">
       <div><h2>지금 창고 재고 <span class="bas-cnt" id="bas-stockCnt"></span></h2>
         <div class="sub">월말 실사 ＋ 그 뒤 입고 － 창고 출고 ＝ 예상 재고</div></div>
-      <div class="bas-head-tools"><div id="bas-stockSum"></div></div>
+      <div class="bas-head-tools"><button class="quiet" onclick="document.getElementById('bas-gjFile').click()" title="한샘 「N월 건재 재고내역」 엑셀 — 실재고(재고 − 지방출고)를 실사로">📂 재고현황 넣기</button><div id="bas-stockSum"></div></div>
     </div>
     <div class="bas-sumline" style="margin:0 0 6px">
       <span>예상 재고는 마지막으로 올린 창고 출고 자료까지만 뺀 값입니다.</span>
@@ -2772,7 +2772,8 @@ body{font-family:'Noto Sans KR',sans-serif;background:var(--bg);color:var(--tx1)
     <div class="bas-ph">
       <div><h2>실사값 입력</h2>
         <div class="sub">이 날짜의 실제 재고를 넣으면, 그 뒤 입고·출고로 추정을 이어갑니다. 칸을 고치면 바로 저장됩니다.</div></div>
-      <div class="bas-tools"><button class="bas-fbtn" id="bas-fb-gjBox" onclick="BAS.toggleSub('gjBox')">📋 건재 재고내역 붙여넣기</button>
+      <div class="bas-tools"><button class="quiet" onclick="document.getElementById('bas-gjFile').click()">📂 재고현황 엑셀</button><input type="file" id="bas-gjFile" accept=".xlsx,.xls,.csv" hidden onchange="BAS.gjFile(this)">
+        <button class="bas-fbtn" id="bas-fb-gjBox" onclick="BAS.toggleSub('gjBox')">📋 건재 재고내역 붙여넣기</button>
         <label for="bas-countDate">실사 날짜</label><input type="date" id="bas-countDate"></div>
     </div>
     <!-- 한샘 「건재 재고내역」 표 붙여넣기 (사장님 2026-11-03) — 실재고 = 재고 − 지방출고 · 단종은 체크 -->
@@ -33935,6 +33936,37 @@ function gjPreview(){
     + `<div style="display:flex;justify-content:flex-end;margin-top:8px"><button onclick="BAS.gjApply()" style="padding:8px 18px">${date} 실사로 ${rows.length}품목 넣기</button></div>`;
 }
 function gjDisc(c,on){ _gjDisc[c]=!!on; }
+/* 「건재 재고내역」 엑셀 파일로 넣기 (사장님 2026-12-02 「바스 재고현황 넣는 칸」) — 붙여넣기 칸과 같은 표라
+   줄을 탭 글자로 바꿔 그 칸에 채우고 미리보기까지(넣기는 사장님이 확인 후). 제목 「26년 11월」 → 실사 날짜 = 다음 달 1일(월말 실사) */
+function gjFile(inp){
+  const f=inp&&inp.files&&inp.files[0]; if(!f) return;
+  if(typeof XLSX==='undefined'){ toast('엑셀 기능 로딩 중 — 잠시 뒤 다시'); inp.value=''; return; }
+  const rd=new FileReader();
+  rd.onload=e=>{
+    try{
+      const wb=XLSX.read(e.target.result,{type:'array'});
+      let best=null;
+      wb.SheetNames.forEach(n=>{
+        const aoa=XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:true,defval:''});
+        const txt=aoa.map(r=>r.map(v=>typeof v==='number'?String(Math.round(v)):String(v).replace(/\s+/g,' ').trim()).join('\t')).join('\n');
+        const n2=gjParse(txt).rows.length;
+        if(!best||n2>best.n) best={n:n2, txt, aoa};
+      });
+      if(!best||!best.n){ toast('재고내역 표를 못 찾았습니다 — 코드·제품명·지방출고·재고 칸이 있는 파일인지 봐 주십시오'); return; }
+      // 제목에서 달 → 다음 달 1일
+      let dt='';
+      for(const r of best.aoa.slice(0,6)){ const m=r.join(' ').match(/(\d{2,4})\s*년\s*(\d{1,2})\s*월/); if(m){ let y=+m[1]; if(y<100) y+=2000; let mo=+m[2]+1; if(mo>12){ mo=1; y++; } dt=`${y}-${String(mo).padStart(2,'0')}-01`; break; } }
+      goTab('record');
+      const di=$b('countDate'); if(dt&&di){ di.value=dt; renderCounts(); }
+      $b('gjText').value=best.txt; _gjDisc={};
+      toggleSub('gjBox',true); gjPreview();
+      setTimeout(()=>goCard('gjBox'),50);
+      toast(`${f.name} — ${best.n}품목 읽음${dt?` · 실사 날짜 ${dt}`:''} · 아래 표 보고 「넣기」를 눌러 주십시오`);
+    }catch(err){ console.error(err); toast('엑셀을 못 읽었습니다'); }
+    finally{ inp.value=''; }
+  };
+  rd.readAsArrayBuffer(f);
+}
 function gjApply(){
   const {rows}=gjParse(($b('gjText')||{}).value);
   const date=($b('countDate')||{}).value;
@@ -35514,7 +35546,7 @@ $b('dShip').value=TODAY;
 $b('closeMonth').value=ym(TODAY);
 
 function open(){ try{ refresh(); }catch(e){ console.error('[바스재고]', e); toast('⚠ 바스 화면을 그리다 멈췄습니다'); } }
-return {setDisc, gjPreview, gjDisc, gjApply, open, goTab, goCard, toggleSub, setPoFilter, poClose, poCloseOrder, poCloseUndo, poMakeToggle, forSync, mergeFromSheet, importOld, importOldFile, state:()=>ST, srmDelManual, srmDelDay, setCount, delSnap, setDelivRef, delDelivAt, toggleOrder, poSetDate, poShip, poDel, setReturn, toggleRet, stToggle, setPrice, srmShiftMonth, slipAdd, slipAddAll, slipSkip, slipSkipAllChk, slipUnskip, slipToggle, slipRows, cmpSetView, cmpToggle};
+return {setDisc, gjPreview, gjDisc, gjApply, gjFile, open, goTab, goCard, toggleSub, setPoFilter, poClose, poCloseOrder, poCloseUndo, poMakeToggle, forSync, mergeFromSheet, importOld, importOldFile, state:()=>ST, srmDelManual, srmDelDay, setCount, delSnap, setDelivRef, delDelivAt, toggleOrder, poSetDate, poShip, poDel, setReturn, toggleRet, stToggle, setPrice, srmShiftMonth, slipAdd, slipAddAll, slipSkip, slipSkipAllChk, slipUnskip, slipToggle, slipRows, cmpSetView, cmpToggle};
 })();
 </script>
 <!-- ══ 🧭 대분류·소분류 메뉴 (1차 UI 개편 2026-10-23) — CLAUDE.md 12-67 ══
