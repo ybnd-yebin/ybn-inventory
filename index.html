@@ -35639,6 +35639,15 @@ function fixGarbledOrd(){
   (ST.delivs||[]).forEach(d=>{ if(!d.ref||!/	/.test(String(d.ref))) return;
     const to=map[d.ref]||(ORD_FIX.find(x=>x.code===d.code&&+x.qty===+d.qty&&String(d.ref).indexOf(x.code)>=0)||{}).ord;
     if(to){ d.ref=to; ch++; } });
+  /* SRM 목록과 다른 발주일 (사장님 SRM 목록 2026-12-02) */
+  (ST.pos||[]).forEach(p=>{ if(p.ord==='5100671437'&&p.code==='BB1000242'&&p.odate==='2026-12-02'){ p.odate='2026-11-25'; ch++; } });
+  /* 56으로 시작하는 PO = 한샘 반품 PO(SRM 「반품 PO」, 금액 마이너스). 발주가 아니므로 발주 목록에서 빼고 그 달 월 마감 반품량에 더합니다.
+     옮긴 것은 returns._po56 에 적어 두어, 옛 판 기기가 그 줄을 다시 올려도 두 번 더하지 않습니다 */
+  const R=ST.returns||(ST.returns={}), done=R._po56||(R._po56={});
+  ST.pos=(ST.pos||[]).filter(p=>{ if(!/^56/.test(String(p.ord||''))) return true;
+    const k=p.ord+'|'+p.code;
+    if(!done[k]){ const mo=String(p.odate||p.due||'').slice(0,7); if(mo){ R[mo]=R[mo]||{}; R[mo][p.code]=(Number(R[mo][p.code])||0)+(Number(p.qty)||0); } done[k]=Number(p.qty)||0; }
+    ch++; return false; });
   if(ch) save();
   return ch;
 }
