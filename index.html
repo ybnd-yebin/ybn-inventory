@@ -33956,12 +33956,11 @@ function gjFile(inp){
       // 제목에서 달 → 다음 달 1일
       let dt='';
       for(const r of best.aoa.slice(0,6)){ const m=r.join(' ').match(/(\d{2,4})\s*년\s*(\d{1,2})\s*월/); if(m){ let y=+m[1]; if(y<100) y+=2000; let mo=+m[2]+1; if(mo>12){ mo=1; y++; } dt=`${y}-${String(mo).padStart(2,'0')}-01`; break; } }
-      goTab('record');
+      // 고르면 바로 넣습니다 (사장님 2026-12-02 「바로 입력이 안돼」) — 그 날짜에 값이 이미 있으면 gjApply 가 한 번 묻습니다
       const di=$b('countDate'); if(dt&&di){ di.value=dt; renderCounts(); }
       $b('gjText').value=best.txt; _gjDisc={};
-      toggleSub('gjBox',true); gjPreview();
-      setTimeout(()=>goCard('gjBox'),50);
-      toast(`${f.name} — ${best.n}품목 읽음${dt?` · 실사 날짜 ${dt}`:''} · 아래 표 보고 「넣기」를 눌러 주십시오`);
+      gjPreview(); gjApply();
+      goTab('now');
     }catch(err){ console.error(err); toast('엑셀을 못 읽었습니다'); }
     finally{ inp.value=''; }
   };
