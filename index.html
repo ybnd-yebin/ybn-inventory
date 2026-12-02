@@ -34875,7 +34875,7 @@ function poWithRemain(){
   return Object.values(byCode).flat()
     .map(p=>{ const remain=Math.max(0,(p.qty||0)-p.filled), cl=closeOf(p.ord,p.code);
       // closed = 잔량 종료(남은 것이 있을 때만). 다 채워졌으면 종료 표시가 있어도 「전량 납품」
-      return {...p, remain, closed: remain>0 && cl ? cl : null, make: remain>0 && !cl ? makeOf(p.ord,p.code) : null}; })
+      return {...p, remain, closed: remain>0 && cl ? cl : null, make: remain>0 && !cl ? makeOf(p.ord,p.code,p.odate) : null}; })
     .sort((a,b)=>String(b.odate).localeCompare(String(a.odate)));
 }
 /* ── 잔량 종료 (2026-10-26 6단계 — 바스_UI설계안.md 7번) ── */
@@ -34892,7 +34892,8 @@ function poStatus(r){
 const isOpenPo=r=>r.remain>0 && !r.closed;   // 미납 경고·납품할 발주 = 이것만
 /* 제작중 (사장님 2026-12-01 「들어와서 제작중인 걸 체크」) — 표시만. 미납·재고·월 마감 계산은 그대로.
    다 납품되면(remain 0) 저절로 안 보이고, 잔량 종료해도 안 보입니다. 풀면 지우지 않고 on:false — 다른 기기의 옛 표시가 되살아나지 않게 */
-function makeOf(ord, code){ const m=(ST.poMake||{})[poKey(ord,code)]; return m&&m.on ? m : null; }
+/* 2026-12-02 사장님 「바스오더 올리면 다 제작중으로 바로」 — 표시 기록이 없는 미납 발주는 저절로 제작중(발주일부터). 「제작중 풀기」를 누른 것(on:false)만 빠집니다 */
+function makeOf(ord, code, odate){ const m=(ST.poMake||{})[poKey(ord,code)]; if(!m) return {on:true, since:odate||'', auto:true}; return m.on ? m : null; }
 const makeChip=r=>r.make?'<span class="chip m" title="'+(r.make.since?r.make.since.slice(5).replace('-','/')+'부터 ':'')+(r.make.by?String(r.make.by).replace(/[<>&"]/g,''):'')+'">제작중</span>':'';
 function poMakeToggle(ord, code){
   const r=poWithRemain().find(x=>x.ord===ord&&x.code===code);
