@@ -20410,7 +20410,11 @@ function clAutoMatch(c){
 function clPickVendorFile(){ const f=document.getElementById('cl-file'); if(f){ f.value=''; f.click(); } }
 async function clUploadVendor(inp){
   const file=inp.files&&inp.files[0]; if(!file) return;
+  inp.value='';   // 같은 파일을 다시 골라도 다시 읽게
   if(typeof XLSX==='undefined'){ showToast('엑셀 기능 로딩 중 — 잠시 후 다시'); return; }
+  /* 한샘 GR 마감 파일(가마감·정마감)을 여기 넣으셔도 — 매입 마감이 아니라 💰 매입매출 「한샘 마감 파일」로 보냅니다 */
+  try{ const hp=hsCloseParse(await file.arrayBuffer());
+    if(hp && hp.rows.length){ await hsCloseUpload({files:[file]}); return; } }catch(e){}
   let p;
   try{ p=clParseVendorXlsx(await file.arrayBuffer()); }
   catch(e){ alert('마감 엑셀을 못 읽었습니다.\n'+e.message); return; }
@@ -24181,6 +24185,7 @@ function hsCloseSummary(rec){
 function hsClosePick(){ const f=document.getElementById('hs-close-file'); if(f){ f.value=''; f.click(); } }
 async function hsCloseUpload(inp){
   const file=inp.files&&inp.files[0]; if(!file) return;
+  inp.value='';   // 같은 파일을 다시 골라도 다시 읽게 (안 비우면 한 번 실패한 파일은 골라도 아무 일이 안 일어남)
   if(typeof XLSX==='undefined'){ showToast('엑셀 기능 로딩 중 — 잠시 후 다시'); return; }
   let p; try{ p=hsCloseParse(await file.arrayBuffer()); }catch(e){ alert('한샘 마감 엑셀을 못 읽었습니다.\n'+e.message); return; }
   if(!p || !p.rows.length){ alert('「자재 · GR수량 · GR금액 · GR날짜」 머리줄이 있는 시트를 찾지 못했습니다.\n한샘 마감 엑셀(GR 입고 내역)인지 확인해 주십시오.'); return; }
