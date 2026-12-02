@@ -15655,6 +15655,13 @@ function odVendorChanged(keep){
 /* 숫자 = 발주일에서 영업일 며칠 뒤 · 요일 목록 = 발주일 **다음 날부터** 가장 가까운 그 요일(공휴일이면 그다음).
    아름유리는 **화·금에만** 납품합니다 (사장님 2026-10-08 "그주 다가오는 화,금 중 가까운날"). 0=일 … 2=화 … 5=금 */
 const OD_VENDOR_DUE = { '대원유리': 1, '현성유리': 2, '아름유리': [2, 5], '승일포장': 7 };   // 승일포장(박스) 영업일 7일 — 사장님 2026-10-13
+/* 종류(두께)마다 다른 납기 — 위 값보다 먼저 봅니다. 대원 5T(투명·브론즈 등)는 영업일 2일 (사장님 2026-12-03). */
+const OD_VENDOR_DUE_THICK = { '대원유리': [ { re:/^\s*5\s*T/i, n:2 } ] };
+function odVendorDueOf(vendor, p){
+  const rules = OD_VENDOR_DUE_THICK[vendor];
+  if(rules && p){ const t = String(p.thick || p.type || ''); for(const r of rules){ if(r.re.test(t)) return r.n; } }
+  return OD_VENDOR_DUE[vendor];
+}
 function odNextDeliveryDay(base, dows){
   const d = new Date(base + 'T00:00:00');
   if(isNaN(d.getTime())) return '';
@@ -15672,7 +15679,8 @@ function odNextDeliveryDay(base, dows){
 function odFillDue(force){
   const due = document.getElementById('od-due'); if(!due) return;
   const vsel = document.getElementById('od-vendor');
-  const n = OD_VENDOR_DUE[(vsel && vsel.value) || ''];
+  let p = null; try{ p = curPreset().p; }catch(e){}
+  const n = odVendorDueOf((vsel && vsel.value) || '', p);
   if(!force && due.value && due.dataset.auto !== '1') return;   // 사장님이 적으신 값 — 그대로 둡니다
   if(n == null){                                                // 기본 납기가 없는 발주처
     if(due.dataset.auto === '1'){ due.value = ''; delete due.dataset.auto; }
@@ -15710,6 +15718,7 @@ function odTypeChanged(){
       else if(auto && v===auto){ cl.value='한샘'; cl.dataset.auto=''; } }
     document.getElementById('od-line-hint').textContent=p.boxName?'인쇄명 — 지난 발주에서 골라 쓰기':p.modelMode?'모델명 입력 → 사이즈 자동':'규격은 가로*세로 (mm)';
   }
+  try{ odFillDue(); }catch(e){}   // 종류마다 납기가 다를 수 있음(대원 5T = +2)
   renderOdLines();
 }
 
