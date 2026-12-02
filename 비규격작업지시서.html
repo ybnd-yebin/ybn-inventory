@@ -8228,9 +8228,14 @@ async function pcPrint(){
   soIds.forEach(id => { ent.d['발주서|' + id] = (ent.d['발주서|' + id] || 0) + 1; });
   ent.at = Date.now(); log[sig] = ent; pcLogWrite(log);
   pcClose();
+  // 발주서 그림(data URL)은 넣자마자는 아직 안 읽혀 있습니다 — 그대로 인쇄하면 빈 장으로 나왔습니다(사장님 2026-12-03).
+  // 그림이 다 읽힐 때까지 기다린 뒤 인쇄 창을 엽니다.
+  await Promise.all([...host.querySelectorAll('img')].map(im =>
+    (im.decode ? im.decode() : Promise.resolve()).catch(() => new Promise(r => { if(im.complete) r(); else { im.onload = im.onerror = r; } }))));
   const off = () => { document.body.classList.remove('pc-on'); host.innerHTML = ''; window.removeEventListener('afterprint', off); };
   window.addEventListener('afterprint', off);
   document.body.classList.add('pc-on');
+  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
   window.print();
 }
 
