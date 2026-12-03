@@ -34307,10 +34307,10 @@ function renderNowTiles(open){
   const tile=(cls,k,v,s,on)=>`<button class="bas-tile ${cls}" onclick="${on}"><div class="k">${k}</div><div class="v${v==='-'?' none':''}">${v}</div><div class="s">${s}</div></button>`;
   const tag=(c,t)=>`<span class="chip ${c}">${t}</span>`;
   // ① 미납 발주
-  const q=open.reduce((a,r)=>a+r.remain,0), late=open.filter(r=>r.due&&r.due<TODAY).length;
+  const q=open.reduce((a,r)=>a+r.remain,0), late=open.filter(r=>r.due&&r.due<TODAY).length, mk=open.filter(r=>r.make).length;
   const t1=tile(late?'bad':'', '미납 발주',
     open.length?`${open.length}건<small>${q}장</small>`:'-',
-    late?tag('b',`납기 지남 ${late}건`):open.length?'납기 안 지남':'미납 없음', `BAS.goTab('deliv')`);
+    ((mk?tag('m',`제작중 ${mk}건`):'')+(late?tag('b',`납기 지남 ${late}건`):''))||(open.length?'납기 안 지남':'미납 없음'), `BAS.goTab('deliv')`);
   // ② 창고 재고 — 재고 표 칩과 같은 등급: 0 모자람 · 1 급함(빨강) · 2 주의(주황) · 3 여유
   const n=[0,0,0,0]; stockRows().forEach(x=>n[x.s.rank]++);
   const red=n[0]+n[1];
