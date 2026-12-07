@@ -19088,6 +19088,9 @@ function odReorder(orderId){
 var odListOpen = {};
 /* 📅 날짜별 묶음 (사장님 2026-11-18 「일자별로 접어서」) — 이 창에서만 기억. 손대지 않은 날은 가장 최근 발주일만 펼침. */
 var odDayOpen = {};
+/* 📅 달 묶음 접기 (사장님 2026-12-07 「지난달 볼 수 있게」) — 이 창에서만. 손대지 않은 달은 가장 최근 달만 펼침. */
+var odMonthOpen = {};
+function odMonthToggle(ym, cur){ odMonthOpen[ym]=!cur; renderOrderList(); }
 function odDayToggle(d, cur){ odDayOpen[d]=!cur; renderOrderList(); }
 var _odLatestDay = '';
 function odDayGroupsHtml(orders, cardOf){
@@ -19339,18 +19342,20 @@ function renderOrderList(){
         ${isOpen?`<div style="padding:4px 14px 10px">${itemsHtml}</div>`:''}
       </div>`;
     };
-    const ordersHtml=odDayGroupsHtml(orders, cardOf);
+    const mForced=orders.some(o=>odEditing===o.id || o.items.some(it=>odFindItemHit(it, o)));
+    const mOpen = mForced || (ym in odMonthOpen ? odMonthOpen[ym] : ym===yms[0]);
+    const ordersHtml=mOpen ? odDayGroupsHtml(orders, cardOf) : '';
 
     return `
     <div style="margin-bottom:18px">
-      <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:var(--s3);border-radius:8px;margin-bottom:8px">
-        <div style="font-size:13px;font-weight:800">📅 ${ymLabel} <span style="font-size:10px;color:var(--tx3);font-weight:400">(${orders.length}건)</span></div>
+      <div onclick="odMonthToggle('${ym}',${mOpen})" title="눌러서 접기·펼치기" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:var(--s3);border-radius:8px;margin-bottom:8px">
+        <div style="font-size:13px;font-weight:800"><span style="display:inline-block;width:14px;color:var(--tx3)">${mOpen?'▾':'▸'}</span>📅 ${ymLabel} <span style="font-size:10px;color:var(--tx3);font-weight:400">(${orders.length}건)</span></div>
         <div style="text-align:right;font-size:10px;line-height:1.5">
           <div>발주 <b style="font-family:'JetBrains Mono',monospace;font-size:13px">${ordTot}</b> · 입고 <b style="font-family:'JetBrains Mono',monospace;font-size:13px;color:var(--acc3)">${recvTot}</b>${autoTot?` <span style="color:var(--tx3)">(확인 ${okTot} · <b style="color:var(--acc2)">자동 ${autoTot}</b>)</span>`:''}</div>
           <div style="color:${diff===0?'var(--acc3)':'var(--acc2)'};font-weight:700">${diff===0?'✓ 정산 일치':'미입고 '+diff+'장'}</div>
         </div>
       </div>
-      ${autoTot?`<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 12px;margin:-4px 0 8px;background:rgba(234,108,0,.07);border:1px solid var(--acc2);border-radius:8px;font-size:11px;line-height:1.6;color:var(--tx2)">
+      ${(mOpen&&autoTot)?`<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 12px;margin:-4px 0 8px;background:rgba(234,108,0,.07);border:1px solid var(--acc2);border-radius:8px;font-size:11px;line-height:1.6;color:var(--tx2)">
         <span style="flex:1;min-width:220px">⚠ 이 달 입고 <b style="color:var(--acc2)">${autoTot}장(${autoCnt}품목)</b>은 <b>자동으로 잡힌 것</b>입니다 — 납기일이 지나 앱이 찍은 숫자라 <b>실물을 확인한 것이 아닙니다.</b> 마감에 쓰시려면 풀고 손으로 확인해 주십시오.</span>
         <button onclick="odAutoRevertMonth('${ym}')" style="flex:none;padding:6px 11px;background:var(--s2);border:1px solid var(--acc2);border-radius:7px;color:var(--acc2);font-size:11px;font-weight:700;cursor:pointer;font-family:'Noto Sans KR',sans-serif">자동 ${autoTot}장 풀기</button>
       </div>`:''}
