@@ -23374,7 +23374,7 @@ function hsDelivRows(keep){
 }
 /* 바스(드림하이텍) 매출 = 🛁 바스재고 「발주·납품」 납품 기록 (사장님 2026-10-27 「바스는 내용이 얼마 안 되니 바스재고 기록으로」).
    📦 납품서의 바스 줄은 위에서 뺍니다. 날짜는 **출고일(ship = 납품요청일)** 하나 — 「오늘 매출」·월 누적·매출 마감 모두.
-   단가는 기록에 적힌 값(그때 단가) → 없으면 hsPriceOf(SRM·합의서·바스재고 단가표) → 없으면 「단가 없음」. 반품은 안 뺍니다(적힌 적 없음). */
+   단가는 기록에 적힌 값(그때 단가) → 없으면 hsPriceOf(SRM·합의서·바스재고 단가표) → 없으면 「단가 없음」. 회수 반품(56* PO)은 아래에서 마이너스 줄로 뺍니다(2026-12-07). */
 function hsBasDelivRows(keep){
   let S=null; try{ S=(typeof BAS!=='undefined' && BAS.state) ? BAS.state() : null; }catch(e){ S=null; }
   if(!S || !Array.isArray(S.delivs)) return [];
@@ -23387,6 +23387,16 @@ function hsBasDelivRows(keep){
     const ref=String(x.ref||'');
     out.push({ day, rday:day, delivNo:String(x.no||''), refNo:ref, as:ref.startsWith('54'), whName:'바스', corp:'드림하이텍', code, name:names[code]||code, size:'', qty:q,
                price:p?p.price:null, other:false, src:p?p.src:'', diff:false, approx:p?!!p.approx:false, amt:p?p.price*q:null });
+  });
+  /* 회수 반품(한샘 반품 PO 56*) — 마이너스 줄로 뺍니다 (사장님 2026-12-07 「5600014478 은 신제품 교체로 창고 재고를 회수한 것」). 날짜 = 반품일 */
+  const RL=(S.returns&&S.returns._rl)||{};
+  Object.keys(RL).forEach(k=>{
+    const r=RL[k]||{}, ord=k.split('|')[0], code=k.split('|')[1], q=Number(r.qty)||0, day=String(r.day||'').slice(0,10);
+    if(!q || !code || !day) return;
+    if(!keep({ orderDate:day, delivReqDate:day })) return;
+    const own=Number(r.price)||0, p=own>0 ? { price:own, src:'회수 반품' } : hsPriceOf(code, '', '바스', null, day);
+    out.push({ day, rday:day, delivNo:'', refNo:ord, as:false, ret:true, whName:'바스', corp:'드림하이텍', code, name:(names[code]||code)+' (회수 반품)', size:'', qty:-q,
+               price:p?p.price:null, other:false, src:p?(p.src==='회수 반품'?p.src:'회수 반품 · '+p.src):'회수 반품', diff:false, approx:p?!!p.approx:false, amt:p?-p.price*q:null });
   });
   return out;
 }
@@ -32731,7 +32741,7 @@ document.addEventListener('visibilitychange', function(){
 const BAS=(function(){
 const _root=()=>document.getElementById('pg-bas');
 const $b=id=>document.getElementById('bas-'+id);
-const SEED_NAMES={"BB1000108":"EURO5 베일화이트 하부장 새틴WH 도어 320 L","BB1000109":"EURO5 베일화이트 하부장 새틴WH 도어 320 R","BB1000111":"EURO5 베일화이트 상부장 새틴WH 도어 400 L","BB1000112":"EURO5 베일화이트 상부장 새틴WH 도어 400 R","BB1000114":"EURO5 베일화이트 새틴WH 상부장 도어 300 L","BB1000115":"EURO5 베일화이트 새틴WH 상부장 도어 300 R","BB1000169":"거울 여닫이장 450*500 도어 (448*498)","BB1000171":"거울 여닫이장 400*800 도어 (398*798)","BB1000173":"거울 여닫이장 450*800 도어 (448*798)","BB1000187":"EURO3 LED 삼면경 도어(388*798)","BB1000238":"거울 여닫이장 그레이 DOOR (397*498)","BB1000240":"거울 여닫이장 매그놀리아 DOOR (397*498)","BB1000242":"거울 여닫이장 매그놀리아 DOOR (447*498)","BB1000244":"거울 여닫이장 그레이 DOOR SET (298*798, 2ea)","SFY062044":"상부장 브론즈 도어(296*600,2개입)","SFY062060":"키큰장 브론즈 도어(396*897)","SJM061001":"거울 AL 프레임(브라운,600*800)"};
+const SEED_NAMES={"BB1000108":"EURO5 베일화이트 하부장 새틴WH 도어 320 L","BB1000109":"EURO5 베일화이트 하부장 새틴WH 도어 320 R","BB1000111":"EURO5 베일화이트 상부장 새틴WH 도어 400 L","BB1000112":"EURO5 베일화이트 상부장 새틴WH 도어 400 R","BB1000114":"EURO5 베일화이트 새틴WH 상부장 도어 300 L","BB1000115":"EURO5 베일화이트 새틴WH 상부장 도어 300 R","BB1000258":"EURO5 베일화이트 새틴WH 하부장 도어 320","BB1000259":"EURO5 베일화이트 새틴WH 상부장 도어 300","BB1000260":"EURO5 베일화이트 새틴WH 상부장 도어 400","BB1000169":"거울 여닫이장 450*500 도어 (448*498)","BB1000171":"거울 여닫이장 400*800 도어 (398*798)","BB1000173":"거울 여닫이장 450*800 도어 (448*798)","BB1000187":"EURO3 LED 삼면경 도어(388*798)","BB1000238":"거울 여닫이장 그레이 DOOR (397*498)","BB1000240":"거울 여닫이장 매그놀리아 DOOR (397*498)","BB1000242":"거울 여닫이장 매그놀리아 DOOR (447*498)","BB1000244":"거울 여닫이장 그레이 DOOR SET (298*798, 2ea)","SFY062044":"상부장 브론즈 도어(296*600,2개입)","SFY062060":"키큰장 브론즈 도어(396*897)","SJM061001":"거울 AL 프레임(브라운,600*800)"};
 /* ========== 저장 ==========
    앱 저장함 `ybn-bas-v1` 한 곳 (2026-10-20 앱 탭으로 옮김 — CLAUDE.md 12-62).
    ⚠ 옛 화면(바스재고운영.html)의 `bas-vmi-v2` 는 **읽기만** 합니다. 지우지도 고치지도 않습니다.
@@ -33790,7 +33800,8 @@ function stockOf(code){
     else{ anchor='none'; baseDate=firstFixedDay(); base=0; }
   }
   const inn=inSince(code,baseDate), out=outFixedSince(code,baseDate);
-  const stock=base+inn-out;                       // 지금 재고 (앞으로 들어올 입고는 뺀 값)
+  const ret=(typeof retSince==='function')?retSince(code,baseDate):0;   // 회수 반품(56* PO) — 소진 속도에는 안 섞음
+  const stock=base+inn-out-ret;                   // 지금 재고 (앞으로 들어올 입고는 뺀 값)
   const days=baseDate?Math.max(1,daysBetween(baseDate,TODAY)):0;
   // 속도는 실사끼리 견준 값을 먼저 쓴다. 없을 때만 SRM으로 (그때는 덜 잡힌다는 걸 알고 본다).
   const burn=burnRate(code);
@@ -33809,7 +33820,7 @@ function stockOf(code){
     : (daysLeft!=null
         ? (daysLeft<=DAYS_CRIT ? 1 : daysLeft<=DAYS_LOW ? 2 : 3)
         : (left<=STOCK_LOW ? 2 : 3));
-  return {anchor, hasCount:anchor==='실사', base, baseDate, inn, out, stock, rate,
+  return {anchor, hasCount:anchor==='실사', base, baseDate, inn, out, ret, stock, rate,
     rateSrc, monthly, burn,
     totalIn:totalInbound(code), planOut, left, rank,
     soon:ahead.qty, soonDate:ahead.first, soonList:ahead.list, daysLeft,
@@ -33916,6 +33927,7 @@ function renderStock(){
       const outCell = s.out
         ? `<b style="font-size:17px">${s.out}</b><div class="mini">${rng?`${rng.from.slice(5)}~${rng.to.slice(5)} · ${rng.n}일`:''}</div>`
         : `<span class="mini">없음</span>`;
+      const outCell2 = s.ret ? outCell+`<div class="mini" style="color:var(--warn)">회수 반품 −${s.ret}</div>` : outCell;
       // 곁가지는 예상 재고 밑에 작게
       const side=[];
       // 지난 발주들이 '몇 장 남았을 때' 왔는지 — 지금 재고와 견줘 보라고 함께 적는다
@@ -33943,13 +33955,13 @@ function renderStock(){
       /* 예상 재고 밑에는 「바닥 예상」 한 줄만 (사장님 2026-10-27 「줄바꿈이 엄청 일어나」). 나머지 곁가지(side)는 줄을 눌러 펼친 칸 「소진·예정」으로 — 1700px 이상은 제 칸(xCells) */
       const eta=(!disc && s.eta && s.daysLeft!=null && s.daysLeft<=180) ? `${s.eta.slice(5).replace('-','/')} 바닥` : '';
       const nm=nmSplit(nameOf(c));
-      const cf=`${s.anchor==='실사'?'실사 '+s.base:s.anchor==='입고'?'실사 없음 ≥'+s.base:'실사 없음'} + 입고 ${s.inn||0} − 출고 ${s.out||0}`;
+      const cf=`${s.anchor==='실사'?'실사 '+s.base:s.anchor==='입고'?'실사 없음 ≥'+s.base:'실사 없음'} + 입고 ${s.inn||0} − 출고 ${s.out||0}${s.ret?` − 반품 ${s.ret}`:''}`;
       // 칸 이름·꼬리표 — 휴대폰에서 표 대신 카드로 (2026-10-26 5단계, CSS 만으로)
       return `<tr class="st-row${disc?' st-disc':''}" onclick="BAS.stToggle('${c}')" title="눌러서 미납 발주·최근 납품·소진·예정 보기">
         <td class="c-nm"><span class="tg">${stOpen[c]?'▾':'▸'}</span><b class="nm1">${nm[0]}</b><div class="mini">${nm[1]?nm[1]+' · ':''}${c}</div></td>
         <td class="num c-n" data-l="월말 실사">${baseCell}</td>
         <td class="num c-n" data-l="그 뒤 입고">${inCell}</td>
-        <td class="num c-n" data-l="창고 출고">${outCell}</td>
+        <td class="num c-n" data-l="창고 출고">${outCell2}</td>
         <td class="num c-n c-tot" data-l="예상 재고"><b style="font-size:20px;color:${col}">${s.anchor==='입고'&&s.stock>0?'≥':''}${s.stock}</b>
           ${eta?`<div class="mini sd">${eta}</div>`:''}
           ${yLine?`<div class="mini yx" style="color:${ya.first?'var(--warn)':'var(--sub)'}">${yLine}</div>`:''}</td>
@@ -35313,6 +35325,7 @@ function renderClose(){
   const inMonth=ST.delivs.filter(x=>ym(x.ship)===mo);
   const g={};
   inMonth.forEach(x=>{ g[x.code]=(g[x.code]||0)+x.qty; });
+  Object.keys(ST.returns[mo]||{}).forEach(c=>{ if(c[0]!=="_" && Number(ST.returns[mo][c])>0 && g[c]==null) g[c]=0; });   // 그 달 납품이 없어도 반품(회수)이 있으면 줄을 둠
   const codes=Object.keys(g).sort();
   const w=$b('closeTbl');
   if(!codes.length){w.innerHTML=`<div class="empty">${mo}에 납품 기록이 없습니다.</div>`;return;}
@@ -35359,6 +35372,7 @@ function copyClose(){
   const mo=$b('closeMonth').value||ym(TODAY);
   const inMonth=ST.delivs.filter(x=>ym(x.ship)===mo);
   const g={};inMonth.forEach(x=>g[x.code]=(g[x.code]||0)+x.qty);
+  Object.keys(ST.returns[mo]||{}).forEach(c=>{ if(c[0]!=="_" && Number(ST.returns[mo][c])>0 && g[c]==null) g[c]=0; });
   const codes=Object.keys(g).sort();
   if(!codes.length){toast('해당 월 자료가 없습니다');return;}
   let t=`[바스 ${mo} 마감]\n자재\t자재내역\t단가\t납품량\t반품량\t마감수량\t마감금액\n`;
@@ -35666,17 +35680,33 @@ function fixGarbledOrd(){
     if(to){ d.ref=to; ch++; } });
   /* SRM 목록과 다른 발주일 (사장님 SRM 목록 2026-12-02) */
   (ST.pos||[]).forEach(p=>{ if(p.ord==='5100671437'&&p.code==='BB1000242'&&p.odate==='2026-12-02'){ p.odate='2026-11-25'; ch++; } });
-  /* 56으로 시작하는 PO = 한샘 반품 PO(SRM 「반품 PO」, 금액 마이너스). 사장님 2026-12-02 「직원이 실수로 납품서를 폐기해 번호가 다시 생성된 것」 —
-     물건이 오간 게 아니라 SRM 안의 바로잡기라 우리 발주·반품 어디에도 넣지 않고 발주 목록에서 빼기만 합니다.
-     (몇 분 동안 배포됐던 판이 12월 반품량에 더한 것은 한 번 되돌림 — returns._po56 의 숫자가 그 표시) */
-  const R=ST.returns||(ST.returns={}), done=R._po56||(R._po56={});
+  /* 56으로 시작하는 PO = 한샘 반품 PO(SRM 「반품 PO」, 금액 마이너스) = **진짜 회수 반품** (사장님 2026-12-07 바로잡음 —
+     5600014478 은 신제품 교체로 한샘 창고 재고를 우리가 회수해 온 것. 12-02 의 「직원 실수 폐기」 설명은 틀렸음).
+     발주 목록에서는 빼고, 반품 기록(returns._rl {PO|코드:{day,qty,price}})으로 옮겨 ① 그 달 반품량 ② 창고 재고(stockOf) ③ 바스 매출(hsBasDelivRows) 에서 뺍니다.
+     _rl 과 반품량(returns[달])이 같은 묶음이라 두 기기가 각자 옮겨도 한 번만 들어갑니다(묶음 통째로 나중 쪽). */
+  const R=ST.returns||(ST.returns={}), done=R._po56||(R._po56={}), RL=R._rl||(R._rl={});
+  const retPut=(ord,code,day,qty,price)=>{ const k=ord+'|'+code; if(RL[k]||!qty||!day) return;
+    RL[k]={day, qty:+qty, price:+price||0, at:new Date().toISOString()};
+    const mo=day.slice(0,7); R[mo]=R[mo]||{}; R[mo][code]=(Number(R[mo][code])||0)+(+qty); done[k]='ret'; ch++; };
+  // 몇 분 동안 배포됐던 12-02 첫 판이 반품량에 더해 둔 숫자(_po56 의 숫자)는 먼저 되돌리고 아래에서 기록과 함께 다시 넣음
   Object.keys(done).forEach(k=>{ if(typeof done[k]!=='number') return; const code=k.split('|')[1], mo='2026-12';
     if(R[mo]&&R[mo][code]!=null){ R[mo][code]=Math.max(0,(Number(R[mo][code])||0)-done[k]); if(!R[mo][code]) delete R[mo][code]; }
     done[k]='ignored'; ch++; });
   ST.pos=(ST.pos||[]).filter(p=>{ if(!/^56/.test(String(p.ord||''))) return true;
-    done[p.ord+'|'+p.code]='ignored'; ch++; return false; });
+    retPut(String(p.ord), p.code, String(p.due||p.odate||'').slice(0,10)||String(p.odate||'').slice(0,10), p.qty, p.price); ch++; return false; });
+  // 12-02 에 이미 발주 목록에서 지워진 5600014478 — SRM 반품 PO 그대로(12/02 · 합계 −345,900)
+  RET_FIX.forEach(f=>retPut(f.ord, f.code, f.day, f.qty, f.price));
   if(ch) save();
   return ch;
+}
+const RET_FIX=[{ord:'5600014478', code:'BB1000108', day:'2026-12-02', qty:9, price:34590},
+               {ord:'5600014478', code:'BB1000109', day:'2026-12-02', qty:1, price:34590}];
+/* 회수 반품 — 그 품목이 기준일(실사·입고) 뒤 오늘까지 창고에서 빠진 장수 */
+function retSince(code, after){
+  const RL=(ST.returns&&ST.returns._rl)||{}; let n=0;
+  Object.keys(RL).forEach(k=>{ const r=RL[k]; if(k.split('|')[1]!==code||!r) return;
+    if((!after||r.day>after) && r.day<=TODAY) n+=Number(r.qty)||0; });
+  return n;
 }
 function open(){ try{ fixGarbledOrd(); refresh(); }catch(e){ console.error('[바스재고]', e); toast('⚠ 바스 화면을 그리다 멈췄습니다'); } }
 return {setDisc, gjPreview, gjDisc, gjApply, gjFile, open, goTab, goCard, toggleSub, setPoFilter, poClose, poCloseOrder, poCloseUndo, poMakeToggle, forSync, mergeFromSheet, importOld, importOldFile, state:()=>ST, srmDelManual, srmDelDay, setCount, delSnap, setDelivRef, delDelivAt, toggleOrder, poSetDate, poShip, poDel, setReturn, toggleRet, stToggle, setPrice, srmShiftMonth, slipAdd, slipAddAll, slipSkip, slipSkipAllChk, slipUnskip, slipToggle, slipRows, cmpSetView, cmpToggle};
