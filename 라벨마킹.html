@@ -1982,8 +1982,8 @@ function buildCheckList(){
     const it = checkItemOf(l.name);
     const as = asQ.has(l.page + "|" + (l.line.x<0.5?0:1) + "-" + (l.line.y<0.5?0:1));
     /* 열쇠 — AS 가 아니면 예전 글자 그대로(체크 기억이 안 풀리게), AS 는 앞에 "AS|" */
-    /* 유로 계열은 L·R 따로(LR_KEEP_RE) — 열쇠 끝에 「|L」·「|R」. 좌우 없는 줄·수납도어는 예전 열쇠 그대로 */
-    const sideKey = (it.side && LR_KEEP_RE.test(l.name)) ? "|" + it.side : "";
+    /* L·R 은 따로 — 열쇠 끝에 「|L」·「|R」. 유로(10-23)에 이어 수납도어도 (사장님 2026-12-07 「철 확인 수납도어 좌우 구분」). 좌우 없는 줄은 예전 열쇠 그대로 */
+    const sideKey = it.side ? "|" + it.side : "";
     const k = (as ? "AS|" : "") + (it.color ? it.color + " " : "") + it.full + sideKey;
     const g = grp.get(k) || {key:k, as, color:it.color, tok:it.tok, type:it.type, line:it.line, text:it.text, n:0, L:0, R:0, N:0, pages:new Set(), hl:false};
     g.n++; g[it.side || "N"]++; g.pages.add(l.page);
@@ -2149,7 +2149,7 @@ function renderPageView(infos, done, mt){
                 : badKeys.has(mk) ? `<span class="dv-tag">납품서와 다름</span>` : "";
       h += `<li class="${on ? "done" : ""}" data-key="${esc(g.key).replace(/"/g,"&quot;")}"${checkChipStyle(it.color, it.tok)}>` +
         `<input type="checkbox"${on ? " checked" : ""} tabindex="-1">` +
-        `<span class="nm">${it.color ? "<b>" + esc(it.color) + "</b>" : ""}${esc([it.type, it.text].filter(Boolean).join(" "))}${it.side && LR_KEEP_RE.test(g.x.name) ? " " + it.side : ""}${g.as ? `<b class="as-r">AS${g.as < g.n ? " " + g.as : ""}</b>` : ""}${tag}</span>` +
+        `<span class="nm">${it.color ? "<b>" + esc(it.color) + "</b>" : ""}${esc([it.type, it.text].filter(Boolean).join(" "))}${it.side ? " " + it.side : ""}${g.as ? `<b class="as-r">AS${g.as < g.n ? " " + g.as : ""}</b>` : ""}${tag}</span>` +
         `<span class="q">${g.n}장</span><span class="pg">${g.pages.size > 1 ? checkPages(g.pages) : ""}</span></li>`;
     }
   }
