@@ -4692,9 +4692,10 @@ function cadSheetSVG(header, banner){
      BHBU — 2026-09-30(사장님: "BHBU L/R 구분이 안되어있음")
      TH — 2026-11-05(사장님: "th 좌우 구분해줘야함") · RULES 에도 lr:true
      WTA · WTAP — 2026-11-23(사장님: "WTA는 좌우구분해서 작업지시서에 넣어줘야" — 그날 발주는 WTAP 600×1504 L)
+     WT — 2026-12-08(사장님: 12/07 WT 450×1522 L1·R1 이 「2EA」로 합쳐져 나감)
    ⚠ RULES 에 `lr:true` 인 코드가 더 있습니다(BC1A·BC1B·BNDB2N·TCP1D·TAP1D 등).
      한꺼번에 켜면 표기가 크게 바뀌므로, 사장님이 짚어 주신 코드만 하나씩 넣습니다. */
-const LR_SPLIT_CODES = new Set(['WHBT','B','BHBU','TH','WTA','WTAP']);
+const LR_SPLIT_CODES = new Set(['WHBT','B','BHBU','TH','WTA','WTAP','WT']);
 // 완성치수(프레임) 글자 — 합적(마이다)이면 분할 세로를 붙여 적는다. 작업지시서·프레임탭이 같이 쓴다.
 function frameTextOf(c){
   if(c.frameSegs){
