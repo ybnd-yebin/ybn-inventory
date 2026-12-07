@@ -32794,7 +32794,9 @@ let ST=load();
    예전 씨앗(at 빈 값)은 빈 목록 하나에 지워져 「반영됐다 안됐다」 했습니다. 손으로 푼 것(이 날 뒤)은 그대로 이깁니다 */
 const SEED_DISC=['SFY062044','SFY062060','SJM061001'], SEED_DISC_AT='2026-11-16T00:00:00.000Z';
 ST.disc=ST.disc||{};
-SEED_DISC.forEach(c=>{ const x=ST.disc[c]; if(!x || String(x.at||'')<SEED_DISC_AT) ST.disc[c]={on:true, at:SEED_DISC_AT, seed:1}; });
+/* 2026-12-07 신제품(좌우 합친 코드)으로 바뀐 옛 L/R 6종 — 날짜는 코드마다 따로 (앞 3종 날짜를 올리면 그 뒤 손으로 푼 것이 되살아남) */
+const SEED_DISC2=['BB1000108','BB1000109','BB1000111','BB1000112','BB1000114','BB1000115'], SEED_DISC2_AT='2026-12-07T00:00:00.000Z';
+[[SEED_DISC,SEED_DISC_AT],[SEED_DISC2,SEED_DISC2_AT]].forEach(([L,AT])=>L.forEach(c=>{ const x=ST.disc[c]; if(!x || String(x.at||'')<AT) ST.disc[c]={on:true, at:AT, seed:1}; }));
 const _secCache={};
 function _secSig(k){ try{ return JSON.stringify(ST[k]); }catch(e){ return ''; } }
 function _primeCache(){ SECS.forEach(k=>_secCache[k]=_secSig(k)); }
