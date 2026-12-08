@@ -33868,8 +33868,11 @@ function stockOf(code){
     if(lastIn){ anchor='입고'; baseDate=lastIn; base=inboundOn(code,lastIn); }
     else{ anchor='none'; baseDate=firstFixedDay(); base=0; }
   }
-  const inn=inSince(code,baseDate), out=outFixedSince(code,baseDate);
-  const ret=(typeof retSince==='function')?retSince(code,baseDate):0;   // 회수 반품(56* PO) — 소진 속도에는 안 섞음
+  /* 1일자 실사 = 지난달 말 재고(건재 재고내역, 12-62) — 그날 들어온 납품·나간 출고는 실사 「뒤」로 셉니다 (사장님 2026-12-08 「거울 여닫이장 12/1 재고 들어오고 나서 50장 들어간 걸로」).
+     다른 날 실사·입고 기준은 예전처럼 그날 것은 안 셈 */
+  const since=(anchor==='실사' && /-01$/.test(baseDate||'')) ? addDays(baseDate,-1) : baseDate;
+  const inn=inSince(code,since), out=outFixedSince(code,since);
+  const ret=(typeof retSince==='function')?retSince(code,since):0;   // 회수 반품(56* PO) — 소진 속도에는 안 섞음
   const stock=base+inn-out-ret;                   // 지금 재고 (앞으로 들어올 입고는 뺀 값)
   const days=baseDate?Math.max(1,daysBetween(baseDate,TODAY)):0;
   // 속도는 실사끼리 견준 값을 먼저 쓴다. 없을 때만 SRM으로 (그때는 덜 잡힌다는 걸 알고 본다).
@@ -33878,7 +33881,7 @@ function stockOf(code){
   const rateSrc=burn?'실사':'SRM';
   const monthly=rate*30;
   const daysLeft=(rate>0)?stock/rate:null;
-  const planOut=outPlanSince(code,baseDate);
+  const planOut=outPlanSince(code,since);
   const ahead=inboundAhead(code);
   const left=stock-planOut;                       // 예상 남음 = 대리님 시트의 '예상재고'
   // 급함/주의 판정은 '입고 전' 값으로 본다. 입고를 미리 더하면 가장 급한 품목이 가장 여유로워 보인다.
@@ -33889,7 +33892,7 @@ function stockOf(code){
     : (daysLeft!=null
         ? (daysLeft<=DAYS_CRIT ? 1 : daysLeft<=DAYS_LOW ? 2 : 3)
         : (left<=STOCK_LOW ? 2 : 3));
-  return {anchor, hasCount:anchor==='실사', base, baseDate, inn, out, ret, stock, rate,
+  return {anchor, hasCount:anchor==='실사', base, baseDate, since, inn, out, ret, stock, rate,
     rateSrc, monthly, burn,
     totalIn:totalInbound(code), planOut, left, rank,
     soon:ahead.qty, soonDate:ahead.first, soonList:ahead.list, daysLeft,
@@ -33986,8 +33989,8 @@ function renderStock(){
     </tr></thead><tbody>`+
     allRows.map(({c,s,disc})=>{
       const col=disc?'var(--sub)':s.rank<=1?'var(--bad)':s.rank===2?'var(--warn)':'var(--good)';
-      const lastIn=lastInSince(c, s.baseDate);
-      const rng=outRange(s.baseDate);
+      const lastIn=lastInSince(c, s.since||s.baseDate);
+      const rng=outRange(s.since||s.baseDate);
       // 기준: 실사가 있으면 그 날짜, 없으면 마지막 입고로 잡은 하한
       const baseCell = s.anchor==='실사'
         ? `<b style="font-size:17px">${s.base}</b><div class="mini">${s.baseDate}</div>`
