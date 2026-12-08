@@ -19393,7 +19393,12 @@ const OD_VENDOR_PRICE = {
   /* 아름유리 — 사장님 표의 값(2026-10-13 「참조용」, 맞는지 미확인) → **추정**. 종류 이름은 odStmtKind 와 같아야 합니다. */
   '아름유리': { '에어힌지 5T 투명 정규격': 2697, '에어힌지 5T 투명 비규격': 3758, 'KB 빗면 5T 브론즈 정규격': 3450, 'KB 빗면 5T 브론즈 비규격': 4150,
     '시그니처 5T 투명 정규격': 1700 },   // 시그니처 = 10월 내역서 확인 (사장님 2026-10-29)
+  /* 명그라스 — 3.2T 백사틴 정규격 3,300원/자, 장당 10원 단위 반올림 (사장님 2026-12-08 거래명세표 4줄로 맞춘 값 · 부가세 별도).
+     895×347 11,390 · 295×729 7,890 · 395×729 10,560 · 445×729 11,890 — 넷 다 장당 금액이 명세표와 같음. 비규격은 아직 모름 */
+  '명그라스': { '3.2T 백사틴 정규격': 3300 },
 };
+/* 장당 단가를 10원 단위로 반올림해 받는 발주처 — 금액 = 반올림(자 × 단가 ÷ 10) × 10 × 수량 */
+const OD_PIECE_ROUND10 = new Set(['명그라스']);
 /* 추정 단가인 발주처 — 화면·엑셀에 「추정」을 붙입니다. 마감과 맞춰 확정되면 여기서 빼십시오. */
 const OD_VENDOR_PRICE_EST = new Set(['아름유리']);
 /* 평(자)을 **소수 둘째 자리로 반올림하고 1 미만은 1** 로 세는 발주처 — 현성 마감 엑셀의 식
@@ -19577,7 +19582,7 @@ function odStmtRows(vendor, ym, range){
       const boreP = buyPriceOf(vendor, '보링', day)||0;
       const tb = boreP && (OD_THROUGH_BORE.re.test(it.pname||'') || /관통보링/.test([it.bigo, o.bigo].join(' ')));
       const bore = tb ? OD_THROUGH_BORE_N : 0;
-      let amt = (ja!=null && unit) ? ja*qty*unit + (bore ? bore*boreP*qty : 0) : null;
+      let amt = (ja!=null && unit) ? (OD_PIECE_ROUND10.has(vendor) ? Math.round(ja*unit/10)*10*qty : ja*qty*unit) + (bore ? bore*boreP*qty : 0) : null;
       // 박스(승일포장) — 인쇄명으로 단가 이력을 찾아 개당 단가 × 수량
       if(amt==null && !kind && !(w&&h) && odIsBoxOrder(o)){
         const bk=odBoxNameKey(it.pname), bp=bk ? buyPriceOf(vendor, '박스|'+bk, day) : null;
