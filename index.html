@@ -11445,6 +11445,7 @@ function applyMergedFromSheet(data){
       odEvDelSave();
     }
     if(typeof odEvReconcile==='function') odEvReconcile();
+    if(typeof odNsAutoRun==='function') odNsAutoRun();   // 다른 기기에서 온 비규격 발주도 납기일이면 입고 표시 (2026-12-08)
   }catch(e){ console.warn('[발주 입고 맞추기] 실패', e); }
 }
 
@@ -14622,6 +14623,8 @@ function migrateWorkLogCodes(){
 setTimeout(migrateWorkLogCodes, 500);
 // 출고일 지난 납품서 자동 차감 — 데이터가 다 올라온 뒤에 한 번
 setTimeout(function(){ try{ delivAutoDeduct(); }catch(e){ console.warn('[자동출고]', e); } }, 1200);
+// 비규격 줄은 납기일에 늘 저절로 입고 표시 (재고 그대로, 2026-12-08)
+setTimeout(function(){ try{ if(typeof odNsAutoRun==='function' && odNsAutoRun() && typeof renderOrderList==='function') renderOrderList(); }catch(e){ console.warn('[비규격 자동입고]', e); } }, 1350);
 // 납기일 지난 발주 자동 입고 — 스위치를 켠 경우에만. 조용히 돌리고 결과는 콘솔에 남깁니다.
 setTimeout(function(){
   try{ if(typeof odAuto!=='undefined' && odAuto.on && typeof odAutoRecvRun==='function') odAutoRecvRun({silent:true}); }
@@ -15472,6 +15475,7 @@ window.addEventListener('load', ()=>setTimeout(odHashGo, 300));
 
 function renderOrderPage(){
   try{ odFixCabxOrders(); }catch(e){}   // 이미 기록한 케비넥스 발주 품명·업체명 (2026-11-12)
+  try{ odNsAutoRun(); }catch(e){}       // 비규격 줄 납기일 자동 입고 (2026-12-08)
   odHandoffBanner();
   // 대분류 → 발주처 → 종류 채우기
   odCatChanged();
@@ -19280,7 +19284,7 @@ function renderOrderList(){
         <div style="display:flex;align-items:center;gap:9px;padding:7px ${hit?'6px':'0'};border-bottom:1px solid var(--b1)${hit?';background:#fff3b0;border-radius:6px':''}">
           ${hasSize?`<button onclick="odToggleRecv('${o.id}',${i})" class="todo-check ${it.received?'done':''}" style="width:22px;height:22px;flex-shrink:0">${it.received?'✓':''}</button>`:'<span style="width:22px;flex-shrink:0;text-align:center;color:var(--tx3)">·</span>'}
           <div style="flex:1;min-width:0;${it.received?'opacity:.6':''}">
-            <div style="font-size:13px;font-weight:700;font-family:'JetBrains Mono',monospace;${it.received?'text-decoration:line-through':''}">${titleLine}${it.auto?' <span style="font-size:9px;font-family:Noto Sans KR,sans-serif;background:rgba(46,160,67,.14);color:var(--acc3);padding:1px 6px;border-radius:6px;font-weight:700">자동</span>':''}${it.recvHeld&&!it.received?' <span style="font-size:9px;font-family:Noto Sans KR,sans-serif;background:rgba(248,81,73,.12);color:var(--acc4);padding:1px 6px;border-radius:6px;font-weight:700">되돌림</span>':''}</div>
+            <div style="font-size:13px;font-weight:700;font-family:'JetBrains Mono',monospace;${it.received?'text-decoration:line-through':''}">${titleLine}${it.auto?' <span style="font-size:9px;font-family:Noto Sans KR,sans-serif;background:rgba(46,160,67,.14);color:var(--acc3);padding:1px 6px;border-radius:6px;font-weight:700">자동</span>':''}${it.recvBy==='auto-ns'?' <span title="비규격은 납기일에 저절로 입고로 봅니다(재고 그대로) — 안 왔으면 체크를 푸십시오" style="font-size:9px;font-family:Noto Sans KR,sans-serif;background:var(--s2);color:var(--tx3);padding:1px 6px;border-radius:6px;font-weight:700">비규격 · 납기 입고</span>':''}${it.recvHeld&&!it.received?' <span style="font-size:9px;font-family:Noto Sans KR,sans-serif;background:rgba(248,81,73,.12);color:var(--acc4);padding:1px 6px;border-radius:6px;font-weight:700">되돌림</span>':''}</div>
             <div style="font-size:10px;color:var(--tx3)">${subLine}${odBadTag(o,it)}</div>
             ${it.recvHeld&&!it.received?`<button onclick="odAutoUnhold('${o.id}',${i})" style="margin-top:4px;padding:3px 8px;background:var(--s2);border:1px solid var(--b2);border-radius:6px;color:var(--tx2);font-size:10px;cursor:pointer;font-family:'Noto Sans KR',sans-serif">자동에 다시</button>`:''}
             ${hasSize&&it.received?`<div style="margin-top:4px;display:flex;align-items:center;gap:5px"><span style="font-size:10px;color:var(--acc3)">📦 입고일</span><input type="date" value="${it.recvDate||''}" onchange="odSetRecvDate('${o.id}',${i},this.value)" style="font-size:11px;padding:3px 6px;border:1px solid var(--b2);border-radius:6px;background:var(--s2);color:var(--tx1);font-family:'Noto Sans KR',sans-serif"><span style="font-size:10px;color:var(--acc3);margin-left:6px">실입고</span><input type="number" min="0" value="${odRecvQty(it)}" onchange="odSetRecvQty('${o.id}',${i},this.value)" title="실제로 들어온 장수 — 발주와 다르면 고치십시오" style="width:54px;font-size:11px;padding:3px 6px;border:1px solid var(--b2);border-radius:6px;background:var(--s2);color:var(--tx1);font-family:'JetBrains Mono',monospace;text-align:right"></div>`:''}
@@ -22533,7 +22537,7 @@ function odToggleRecv(orderId, idx){
     if(etpUn==='tab') setTimeout(()=>showToast('에토프 탭에서 넣은 입고는 그대로입니다 — 재고를 빼려면 🟠 에토프재고 탭에서 되돌리십시오'), 1600);
     const wasAuto=!!it.auto;
     it.received=false; it.recvAt=null; it.recvDate=null; it.eventId=null; it.auto=false; delete it.rq;
-    if(etpO) delete it.recvBy;
+    if(etpO || it.recvBy==='auto-ns') delete it.recvBy;
     it.recvHeld=true;   // 손으로 되돌린 것 — 자동이 다시 잡지 않습니다(납품서 shipHeld와 같은 뜻)
     if(wasAuto) console.log('[발주 자동입고] 되돌림 — 자동 대상에서 제외:', it.w+'x'+it.h);
     o.updatedAt=new Date().toISOString();
@@ -22686,6 +22690,7 @@ function odAutoRecvScan(){
       if(!it || it.received) return;
       if(!(it.w && it.h)) return;                 // 규격 없는 줄(잡자재)은 원유리 재고 대상 아님
       if(it.recvHeld){ held.push({o,idx,it}); return; }
+      if(!it.rw && odIsNsItem(o, it)) return;     // 비규격은 odNsAutoRun 이 재고 없이 잡습니다(2026-12-08)
       if(cls==='check'){ check.push({o,idx,it}); return; }
       if(!base.date){ noBase.push({o,idx,it}); return; }
       if(base.date>today) return;                 // 아직 기준일 전
@@ -22734,6 +22739,41 @@ function odAutoRecvRun(opt){
   if(!opt.silent) showToast(`📦 자동 입고 ${scan.hits.length}품목 ${scan.qty}장`);
   return {n:scan.hits.length, qty:scan.qty};
 }
+/* 비규격 줄은 납기일에 저절로 입고 (사장님 2026-12-08 「너무 번거로운 상황」 — 대리님 아티팩트도 비규격은 따로 관리 안 함).
+   · 비규격은 발주한 것이 그대로 들어와 바로 작업에 쓰입니다 — 재고로 안 남고, 정산도 발주 수량대로(12-37), 안 오면 작업 날 바로 드러남.
+   · 그래서 **재고(원유리·에토프 장부)는 안 건드리고** 「입고됨」 표시만 합니다(recvBy:'auto-ns', eventId 없음). 날짜 = 납기(없으면 발주일+N영업일).
+   · 자동 입고 스위치(odAuto)와 상관없이 늘 돕니다. 손으로 푼 줄(recvHeld)·재작업 줄(rw)·확인 대상 발주(odEtpClass check)는 안 잡습니다.
+   · 불량·재작업은 예전처럼 입고 창에서 적습니다(12-108) — 자동으로 잡힌 줄도 ☑ 를 풀고 다시 넣으면 됩니다. */
+function odIsNsItem(o, it){
+  if(/비규격|\(비\)/.test([o.type,o.title,it.pname].join(' '))) return true;
+  let k=''; try{ k=odKindKey(o); }catch(e){}
+  return / 비규격$/.test(k);
+}
+function odNsAutoRun(){
+  if(typeof orderLog==='undefined' || !Array.isArray(orderLog)) return 0;
+  const today=todayStr(); let n=0, q=0; const at=new Date().toISOString();
+  orderLog.forEach(o=>{
+    if(!o || !Array.isArray(o.items)) return;
+    let ch=false, cls=null, base=null;
+    o.items.forEach(it=>{
+      if(!it || it.received || it.recvHeld || it.rw || !(it.w && it.h)) return;
+      if(!odIsNsItem(o, it)) return;
+      if(cls==null) cls=odEtpClass(o).k;
+      if(cls==='check') return;
+      if(base==null) base=odRecvBaseDate(o);
+      if(!base.date || base.date>today) return;
+      it.received=true; it.recvAt=at; it.recvDate=base.date; it.eventId=null; it.auto=false; it.recvBy='auto-ns';   // auto 는 끔 — 「자동 입고(실물 확인 전)」 카드·되돌리기와 안 섞임
+      ch=true; n++; q+=Number(it.qty)||0;
+    });
+    if(ch) o.updatedAt=at;
+  });
+  if(n){
+    try{ saveOrderLog(); }catch(e){}
+    if(typeof autoSync==='function') setTimeout(()=>{ try{ autoSync(); }catch(e){} }, 1500);
+    console.log('[비규격 자동입고]', n+'줄', q+'장 (재고는 그대로)');
+  }
+  return n;
+}
 function odAutoToggle(){
   odAuto.on=!odAuto.on; odAutoSave();
   if(odAuto.on){ odAutoRecvRun(); }
@@ -22761,7 +22801,8 @@ function odAutoBannerHtml(){
   const scan=odAutoRecvScan();
   const n=scan.hits.length, q=scan.qty, heldN=scan.held.length;
   const extra=(scan.check.length?`<span style="color:var(--acc2)" title="현성 3.2T 백사틴인지 갈리지 않는 발주 — 손으로 입고할 때 여쭙니다">확인 필요 ${scan.check.length}줄 제외</span>`:'')
-    +(scan.etpWait.length?`<span style="color:var(--tx3)" title="현성 3.2T 백사틴(에토프)은 자동 입고에서 뺐습니다 — 🟠 에토프 탭 「📥 입고등록」에서 날짜·수량을 고쳐 손으로 잡습니다">현성 3.2T 백사틴 ${scan.etpWait.length}줄은 자동 제외(에토프 탭에서 입고)</span>`:'');
+    +(scan.etpWait.length?`<span style="color:var(--tx3)" title="현성 3.2T 백사틴(에토프)은 자동 입고에서 뺐습니다 — 🟠 에토프 탭 「📥 입고등록」에서 날짜·수량을 고쳐 손으로 잡습니다">현성 3.2T 백사틴 ${scan.etpWait.length}줄은 자동 제외(에토프 탭에서 입고)</span>`:'')
+    +`<span style="color:var(--tx3)" title="비규격은 발주한 것이 그대로 들어와 바로 작업에 씁니다 — 스위치와 상관없이 납기일에 입고로 봅니다(재고는 그대로). 안 왔으면 그 줄 체크를 푸십시오">비규격은 늘 납기일에 입고</span>`;
   const daysInput=`<input type="number" inputmode="numeric" value="${odAuto.fallbackDays}" onchange="odAutoSetDays(this.value)" title="납기가 날짜가 아닌 건은 발주일에서 이만큼 영업일 뒤를 기준으로 봅니다" style="width:42px;padding:1px 4px;text-align:center;font-size:11px;border:1px solid var(--b2);border-radius:5px;background:var(--s2);color:var(--tx1)">`;
   const btn=(label,solid)=>`<button onclick="odAutoToggle()" style="margin-left:auto;padding:4px 10px;border-radius:7px;font-size:11px;font-weight:700;cursor:pointer;font-family:'Noto Sans KR',sans-serif;${solid?'background:var(--acc3);border:none;color:#fff':'background:var(--s2);border:1px solid var(--b2);color:var(--tx2)'}">${label}</button>`;
   if(odAuto.on){
@@ -29943,8 +29984,12 @@ function etpCloseOldPOs(){
   let n = 0; const at = new Date().toISOString();
   etpPOs.forEach(po => {
     if(!po || po.canceled || po.status === 'done' || po.reopened) return;
-    if(!po.date || po.date > ETP_OLD_PO_DONE_TO) return;
-    po._statusBefore = po.status || ''; po.status = 'done'; po.closedAt = at; po.closedBy = 'old-auto'; po.updatedAt = at; n++;
+    let by = '';
+    if(po.date && po.date <= ETP_OLD_PO_DONE_TO) by = 'old-auto';
+    /* 비규격 발주는 납기일에 끝냄 — 재고 그대로 (사장님 2026-12-08, 발주탭 odNsAutoRun 과 같은 뜻). 「다시 열기」 한 것은 안 닫음 */
+    else if((po.nonstd || /비규격/.test(String(po.memo || ''))) && etpPoDue(po) && etpPoDue(po) <= todayStr()) by = 'auto-ns';
+    if(!by) return;
+    po._statusBefore = po.status || ''; po.status = 'done'; po.closedAt = at; po.closedBy = by; po.updatedAt = at; n++;
   });
   if(n){
     etpSavePOs();
