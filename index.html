@@ -19397,8 +19397,16 @@ const OD_VENDOR_PRICE = {
      895×347 11,390 · 295×729 7,890 · 395×729 10,560 · 445×729 11,890 — 넷 다 장당 금액이 명세표와 같음.
      같은 날 8줄 더(495×729 … 945×326 · 925×351 · 595×1342) 모두 3,300 으로 맞음 → 비규격 사이즈도 3,300 으로 둠.
      5T 브론즈 정규격(케비넥스 빗각) 2,000원/자 — 238×746 3,950 · 314×746 5,210 맞음. 298×900 6,470 은 2,000 으로 5,960 이라 안 맞음(→ 비규격·단가 없음). */
-  '명그라스': { '3.2T 백사틴 정규격': 3300, '3.2T 백사틴 비규격': 3300, '5T 브론즈 정규격': 2000 },
+  '명그라스': { '3.2T 백사틴 정규격': 3300, '3.2T 백사틴 비규격': 3300, '5T 브론즈 정규격': 2000, '5T 브론즈 비규격': 2000 },   // 정/비로 나눠 매기는지 모름 — 같은 값
 };
+/* 사이즈마다 명세표에 적힌 장당 금액 — 자 × 단가로 안 맞는 사이즈만 (발주처 → 유리(종류에서 정/비 뺀 것) → 가로x세로).
+   명그라스 5T 브론즈 298×900 = 6,470 (케비넥스 정규격, 2,000원/자면 5,960 — 사장님 2026-12-08. 명그라스가 정/비로 나눠 매기는지는 모름) */
+const OD_SIZE_PIECE = { '명그라스': { '5T 브론즈': { '298x900': 6470 } } };
+function odSizePiece(vendor, kind, w, h){
+  const g=OD_SIZE_PIECE[vendor]; if(!g || !kind) return null;
+  const t=g[String(kind).replace(/\s*(정|비)규격$/,'')]; if(!t) return null;
+  return t[w+'x'+h] || t[h+'x'+w] || null;
+}
 /* 장당 단가를 10원 단위로 반올림해 받는 발주처 — 금액 = 반올림(자 × 단가 ÷ 10) × 10 × 수량 */
 const OD_PIECE_ROUND10 = new Set(['명그라스']);
 /* 추정 단가인 발주처 — 화면·엑셀에 「추정」을 붙입니다. 마감과 맞춰 확정되면 여기서 빼십시오. */
@@ -19590,6 +19598,7 @@ function odStmtRows(vendor, ym, range){
       const tb = boreP && (OD_THROUGH_BORE.re.test(it.pname||'') || /관통보링/.test([it.bigo, o.bigo].join(' ')));
       const bore = tb ? OD_THROUGH_BORE_N : 0;
       let amt = (ja!=null && unit) ? (OD_PIECE_ROUND10.has(vendor) ? Math.round(ja*unit/10)*10*qty : ja*qty*unit) + (bore ? bore*boreP*qty : 0) : null;
+      { const sp=odSizePiece(vendor, kind, w, h); if(sp) amt=sp*qty + (bore ? bore*boreP*qty : 0); }   // 명세표 사이즈별 장당 금액이 있으면 그것
       // 박스(승일포장) — 인쇄명으로 단가 이력을 찾아 개당 단가 × 수량
       if(amt==null && !kind && !(w&&h) && odIsBoxOrder(o)){
         const bk=odBoxNameKey(it.pname), bp=bk ? buyPriceOf(vendor, '박스|'+bk, day) : null;
