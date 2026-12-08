@@ -3697,7 +3697,13 @@ function saveRows(){
   try{
     if(!ROWS.length){ localStorage.removeItem(LS_ROWS); return; }
     localStorage.setItem(LS_ROWS, JSON.stringify({v:1, rows:ROWS, seen:[...SEEN], at:new Date().toISOString()}));
-  }catch(e){ console.warn('납품서 보관 실패(용량 초과일 수 있음)', e); }
+    window.__nsSaveErr = null;
+  }catch(e){
+    /* 예전에는 콘솔에만 적어, 화면엔 들어왔는데 저장은 안 돼 앱 띠가 「안 넘어감」으로 남았습니다(사장님 2026-12-09). */
+    window.__nsSaveErr = (e && e.name) || String(e);
+    console.warn('납품서 보관 실패(용량 초과일 수 있음)', e);
+    try{ const s = document.getElementById('status'); if(s){ s.textContent = '⚠ 이 기기 저장함이 가득 차 작업지시서가 저장되지 않았습니다 — 화면을 닫으면 사라집니다. (' + window.__nsSaveErr + ')'; s.style.color = '#b91c1c'; } }catch(_){}
+  }
   try{ nsAlertsWrite(); }catch(e){ console.warn('[확인 안 된 오더] 비규격 요약 실패', e); }
 }
 /* ⚠ 「확인 안 된 오더」 — 앱 맨 위 빨간 띠가 읽는 요약 (사장님 2026-11-18 「놓치는 오더가 없도록 더블체크」).
