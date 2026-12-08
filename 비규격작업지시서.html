@@ -343,8 +343,9 @@
     /* 부서별 인쇄(pcOpen) — 인쇄하는 동안만 #printCopies 를 찍고 나머지는 감춥니다 */
     body.pc-on > *:not(#printCopies){display:none!important}
     body.pc-on #printCopies{display:block!important}
-    #printCopies .pc-opage{position:relative;width:210mm;height:296mm;overflow:hidden}
-    #printCopies .pc-ostamp{position:absolute;left:0;right:0;bottom:3mm;text-align:center;font-size:9pt;color:#6b7280}
+    /* 발주서 장 — 아래 문구(「사틴 유리 발주서 · 작업지시서와 함께」)는 뺐습니다(사장님 2026-12-09):
+       인쇄 창 여백이 있으면 296mm 장이 넘쳐 그 문구만 빈 장 하나로 더 나왔습니다. 높이도 캐드 장(12-4-2)처럼 맞춥니다. */
+    #printCopies .pc-opage{position:relative;width:210mm;height:min(292mm, calc(100vh - 1mm));overflow:hidden}
     #printCopies > * + *{break-before:page;page-break-before:always}
     #pcModal{display:none!important}
     /* 유리 리스트 — 화면 위 [인쇄할 표]에서 고른 쪽만 종이에 나갑니다(기본 인쇄실용만).
@@ -8226,8 +8227,7 @@ async function pcPrint(){
   soPages.forEach(({o, g, i, n}) => {
     const re = !!ent.d['발주서|' + o.id];
     const pg = document.createElement('div'); pg.className = 'pc-opage';
-    pg.innerHTML = `<img src="${g.url}" style="position:absolute;left:${g.M}mm;top:${g.M}mm;width:${g.wMm}mm;height:${g.hMm}mm">`
-      + `<div class="pc-ostamp">사틴 유리 발주서 · 작업지시서와 함께${n > 1 ? ' · ' + (i+1) + ' / ' + n : ''}${re ? ' <span class="pc-re">재출력</span>' : ''}</div>`;
+    pg.innerHTML = `<img src="${g.url}" style="position:absolute;left:${g.M}mm;top:${g.M}mm;width:${g.wMm}mm;height:${g.hMm}mm">`;
     host.appendChild(pg);
   });
   // 인쇄 창을 열기 전에 적습니다 — 취소해도 「뽑음」으로 남지만, 재출력 표시는 남는 쪽이 안전합니다.
