@@ -2318,7 +2318,9 @@ const ymd=d=>{const z=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${
 const isBiz=d=>{const w=d.getDay();return w!==0&&w!==6&&!HOLIDAYS.has(ymd(d))};
 function shipDate(req){if(!req)return'';let d=new Date(req),c=0;if(isNaN(d))return'';while(true){if(isBiz(d)){c++;if(c>=5)return ymd(d);}d.setDate(d.getDate()+1);}}
 // 참고용 실제 출고일: 우리가 납품요청일에 넘기면, 거래처 창고에서 실제로 나가는 건 통상 2영업일 후(주말·공휴일 제외)
-function warehouseOutDate(req){ if(!req) return ''; let d=new Date(req); if(isNaN(d)) return ''; let c=0; while(c<2){ d.setDate(d.getDate()+1); if(isBiz(d)) c++; } return ymd(d); }
+/* AS 건은 납품요청일이 D-1 — 납품일 = 요청일 + 1영업일 (사장님 2026-12-09). 정오더는 +2 그대로(CLAUDE.md 5번). */
+const AS_DELIV_BIZ = 1;
+function warehouseOutDate(req, isAS){ if(!req) return ''; let d=new Date(req); if(isNaN(d)) return ''; const n=isAS?AS_DELIV_BIZ:2; let c=0; while(c<n){ d.setDate(d.getDate()+1); if(isBiz(d)) c++; } return ymd(d); }
 function bizBefore(s,n){if(!s)return'';let d=new Date(s);if(isNaN(d))return'';let c=0;while(c<n){d.setDate(d.getDate()-1);if(isBiz(d))c++;}return ymd(d);}
 const DAY=['일','월','화','수','목','금','토'];
 function fmtDate(s){if(!s)return'';const d=new Date(s);if(isNaN(d))return s;return `${String(d.getFullYear()).slice(2)}. ${String(d.getMonth()+1).padStart(2,'0')}. ${String(d.getDate()).padStart(2,'0')} (${DAY[d.getDay()]})`;}
@@ -4631,7 +4633,7 @@ function cadSheetSVG(header, banner){
      굴림에서 한글 3글자('납품일')는 3em인데 'D - 2'는 반각 5글자라 2.5em뿐이다.
      칸을 하나 더 넣어야 0.5em이 메워져 **콜론과 날짜가 아랫줄(납품일·현장명)과 앞이 맞는다.**
      한 칸으로 줄이면 D-2 줄만 왼쪽으로 밀려 보인다. (사용자 지적 2026-09-08) */
-  s+=T(124.70, HDR_TOP, HDR_FS, `D - 2  : ${esc(header.ship||'')}`, {color:'#e00000'});
+  s+=T(124.70, HDR_TOP, HDR_FS, `D - ${header.isAS?1:2}  : ${esc(header.ship||'')}`, {color:'#e00000'});
   /* 오른쪽 줄 차례: D-2 / 납품일 / 현장명. 현장명이 맨 아래다 (사용자 확정 2026-09-08).
      캐드 원본 DXF도 같은 배치다 — 발주일·납품일이 한 줄, 업체명·현장명이 그 아랫줄. */
   s+=T(12.20,  HDR_MID, HDR_FS, `발주일 : ${esc(header.od||'')}`);
@@ -5801,7 +5803,7 @@ function frmRender(){
   el.innerHTML=head+bar+sheets.map(s=>`
     <div class="page-block frm-block" style="background:#fff;border:1px solid #dfe3e8;border-radius:10px;padding:14px 16px;margin-bottom:14px">
       <div style="display:flex;align-items:baseline;gap:10px;margin-bottom:10px">
-        <div style="font-size:15px;font-weight:800">📅 납품 ${fmtDate(warehouseOutDate(s.ship))}</div>
+        <div style="font-size:15px;font-weight:800">📅 납품 ${fmtDate(warehouseOutDate(s.ship, s.isAS))}</div>
         <div style="font-size:12px;color:#6b7280">D-2 ${fmtDate(s.ship)} · 발주 ${fmtDate(s.od)}</div>
         ${s.isAS?'<div style="font-size:12px;color:#a11;font-weight:700">AS건</div>':''}
         <div style="margin-left:auto;font-size:13px;font-weight:700">총 ${s.total}장</div>
@@ -5836,7 +5838,7 @@ function frmCopy(){
   if(!sheets.length){ alert('뽑을 품목이 없습니다.'); return; }
   const lines=[];
   sheets.forEach(s=>{
-    lines.push(`[납품 ${fmtDate(warehouseOutDate(s.ship))} · D-2 ${fmtDate(s.ship)} · 발주 ${fmtDate(s.od)}${s.isAS?' · AS':''}] 총 ${s.total}장`);
+    lines.push(`[납품 ${fmtDate(warehouseOutDate(s.ship, s.isAS))} · ${s.isAS?'D-1':'D-2'} ${fmtDate(s.ship)} · 발주 ${fmtDate(s.od)}${s.isAS?' · AS':''}] 총 ${s.total}장`);
     lines.push(['계열','코드','완성치수','유리(참고)','장수','구성','색상'].join('\t'));
     s.list.forEach(a=>lines.push([a.type,a.code,a.frameTxt,(a.glassTxt||''),a.sheets,frmCompo(a),[...a.colors].join('·')].join('\t')));
     lines.push('');
@@ -5866,7 +5868,7 @@ function cadGenerate(){
        — 섞인 것을 모르고 내보내는 것이 제일 위험합니다. */
     const asN = rowsAll.filter(r=>r.isAS).length;
     const asTag = !asN ? '' : (asN===rowsAll.length ? 'AS건.' : 'AS건 포함.');
-    const header={od:fmtDate(od), ship:fmtDate(ship), deliv:fmtDate(warehouseOutDate(ship)),
+    const header={od:fmtDate(od), ship:fmtDate(ship), deliv:fmtDate(warehouseOutDate(ship, isAS)), isAS,
                   // 업체명 기본 '한샘 비규격' · 현장명은 안 적으면 공란으로 둡니다 (사용자 확정 2026-09-09)
                   company:company||'한샘 비규격', site:site||'', asTag};
     // 계열 묶음: EURO700 HD / EURO700 OB / EURO500. EURO500은 도면을 OB 것으로 쓰되 띠는 따로 붙인다.
@@ -6343,7 +6345,7 @@ function generate(){
     // 메타 정보(공통)
     const poInGroup=rowsAll.filter(r=>r.po).map(r=>r.po).sort();
     const od=poInGroup[0]||bizBefore(ship,lead)||''; odByShip[ship]=od;
-    const whOut=warehouseOutDate(ship);   // 참고: 거래처 창고에서 실제 나가는 날(요청일+2일)
+    const whOut=warehouseOutDate(ship, sheetIsAS);   // 참고: 거래처 창고에서 실제 나가는 날(요청일+2일)
     const metaHTML=`<div class="sheet-title">비규격 작업지시서${modeTag}</div>
       <div class="sheet-meta">
         <div>발주일 : ${fmtDate(od)}</div>
@@ -7373,9 +7375,9 @@ function subdoorCollect(onlyPo){
        예전에는 `…|가로x세로` 까지 열쇠에 넣어, **같은 도면인데 사이즈가 둘이면 장이 둘로** 갈렸습니다.
        도면은 같으니 한 장에 치수 줄만 여러 개 넣으면 됩니다.
        시그니처는 세로가 다르면 도면 배치가 달라 예전처럼 세로를 열쇠에 남깁니다. */
-    const key   = ship+'|'+id+'|'+(isSig ? fh : '');
+    const key   = ship+'|'+id+'|'+(isSig ? fh : '')+(r.isAS ? '|AS' : '');   // AS 는 납품일이 달라(+1영업일) 장을 가릅니다
     let p = bag[key];
-    if(!p){ p = bag[key] = { ship, id, po:'', slots:{} }; pages.push(p); }
+    if(!p){ p = bag[key] = { ship, id, po:'', slots:{}, isAS:!!r.isAS }; pages.push(p); }
     if(r.po && (!p.po || r.po < p.po)) p.po = r.po;
     // 한 자리에 여러 사이즈가 올 수 있으므로 **목록**으로 담습니다(예전에는 값 하나였습니다).
     let list = p.slots[slot];
@@ -7548,12 +7550,13 @@ function subdoorPageSVG(p){
   const t = SUBDOOR_SHEETS[p.id];
   if(!t) return '';
   // ship = 납품요청일(D-2) · 납품일 = 요청일 + 2영업일 (CLAUDE.md 5번)
-  const deliv = warehouseOutDate(p.ship) || '';
+  const deliv = warehouseOutDate(p.ship, p.isAS) || '';
   const po    = p.po || bizBefore(p.ship, +val('leadDays')||2) || '';
   // 종이 가장자리 테두리를 먼저 뺍니다 — 둥글리기 전에 해야 곡선이 안 섞여 가려내기 쉽습니다.
   let s = subdoorRoundSheet(subdoorDropPageFrame(subdoorTextFix(p.id, t.svg)))   // ㄱ자 꺾임 모서리 둥글리기(그릴 때만)
     .split('{{PO}}').join(esc(fmtDate(po)))
     .split('{{DELIV}}').join(esc(fmtDate(deliv)))
+    .split('D - 2  : {{D2}}').join((p.isAS ? 'D - 1' : 'D - 2') + '  : {{D2}}')   // AS 는 요청일이 D-1 (2026-12-09)
     .split('{{D2}}').join(esc(fmtDate(p.ship)))
     .split('{{SITE}}').join(esc(val('site')||''));
   /* 한 자리에 사이즈가 여러 개면 **줄만 늘려** 한 장에 담습니다 (사용자 지적 2026-09-10).
