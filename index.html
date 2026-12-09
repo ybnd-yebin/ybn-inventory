@@ -36647,7 +36647,7 @@ var LBL=(function(){
   }
   function alerts(){
     var r=check(); if(!r) return [];
-    var out=r.rows.map(function(x){ return {id:(x.whole?'lblpo|'+x.po+'|'+x.want:'lbl|'+x.po+'|'+x.code+'|'+x.want+'|'+x.got), g:(x.glass && x.got<x.want ? '🏷 비규격 글래스도어 라벨 빠짐 — 라벨 카테고리를 따로 잡아 뽑아 올려 주십시오' : '🏷 납품서 ↔ 라벨 장수가 다름'), t:x.po+(x.as?' · AS':'')+' '+x.code+' — 납품서 '+x.want+' · 라벨 '+(x.got||0), sub:'발주 '+md(x.day)+' · '+x.name, q:'', go:"tdyGoTo('delivery','deliv-label-box')", goT:'보기'}; });
+    var out=r.rows.map(function(x){ return {day:x.day, id:(x.whole?'lblpo|'+x.po+'|'+x.want:'lbl|'+x.po+'|'+x.code+'|'+x.want+'|'+x.got), g:(x.glass && x.got<x.want ? '🏷 비규격 글래스도어 라벨 빠짐 — 라벨 카테고리를 따로 잡아 뽑아 올려 주십시오' : '🏷 납품서 ↔ 라벨 장수가 다름'), t:x.po+(x.as?' · AS':'')+' '+x.code+' — 납품서 '+x.want+' · 라벨 '+(x.got||0), sub:'발주 '+md(x.day)+' · '+x.name, q:'', go:"tdyGoTo('delivery','deliv-label-box')", goT:'보기'}; });
     r.noDoc.forEach(function(x){ out.push({id:'lblnodoc|'+x.po, g:'🏷 납품서 ↔ 라벨 장수가 다름', t:'라벨은 있는데 납품서가 없는 구매오더 '+x.po, sub:'라벨 '+x.n+'장 — 납품서를 올려 주십시오', q:'', go:"tdyGoTo('delivery','deliv-label-box')", goT:'보기'}); });
     return out;
   }
@@ -36696,6 +36696,14 @@ var ALERT=(function(){
   function since(n){ return (typeof _addDays==='function')?_addDays(today(),-n):''; }
   function md(d){ return d?String(d).slice(5).replace('-','/'):''; }
   // 비규격 작업지시서가 이미 가져간 납품번호 (이 기기 — 작업 중인 줄 + 보관함)
+  /* 오늘 작업을 마쳤나 — 이 기기에서 오늘 비규격 작업지시서를 「부서별 인쇄」 했으면 (nonspec-print-log-v1, 사장님 2026-12-09).
+     오늘 발주분 경고는 그 뒤에만 띄웁니다. 어제 이전 것은 늘 띄웁니다(정말 놓친 것). */
+  var held=0;
+  function workDoneToday(){
+    try{ var log=JSON.parse(localStorage.getItem('nonspec-print-log-v1')||'{}')||{}, t=today();
+      for(var k in log){ var a=log[k]&&log[k].at; if(a && (typeof _ymdLocal==='function'?_ymdLocal(new Date(a)):'')===t) return true; } }catch(e){}
+    return false;
+  }
   function nsHaveText(){
     var s=''; try{ s+=localStorage.getItem('nonspec-rows-v1')||''; }catch(e){} try{ s+=localStorage.getItem('nonspec-archive-v1')||''; }catch(e){}
     return s;
@@ -36706,7 +36714,7 @@ var ALERT=(function(){
     try{
       var lim=since(typeof NEW_ITEM_RECENT_DAYS!=='undefined'?NEW_ITEM_RECENT_DAYS:14);
       newItemScan().filter(function(u){ return (u.last||'')>=lim; }).forEach(function(u){
-        out.push({id:'new|'+u.key, g:'🆕 처음 보는 품목 — 앱이 분류를 모릅니다', t:(u.code||'')+' '+(u.name||''), sub:'마지막 '+md(u.last)+(u.as?' · AS':'')+' · 앱 짐작: '+((u.guess&&u.guess.cat)||'모름'), q:u.qty+'장', go:"tdyGoTo('delivery','deliv-newitem-box')", goT:'정하기', noAck:true});
+        out.push({id:'new|'+u.key, day:u.last, g:'🆕 처음 보는 품목 — 앱이 분류를 모릅니다', t:(u.code||'')+' '+(u.name||''), sub:'마지막 '+md(u.last)+(u.as?' · AS':'')+' · 앱 짐작: '+((u.guess&&u.guess.cat)||'모름'), q:u.qty+'장', go:"tdyGoTo('delivery','deliv-newitem-box')", goT:'정하기', noAck:true});
       });
     }catch(e){ console.warn('[확인 안 된 오더] 처음 보는 품목', e); }
     // ② 비규격 품목이 있는데 비규격 작업지시서로 안 넘어간 납품서 (최근 7일 발주, 이 기기 기준)
@@ -36721,7 +36729,7 @@ var ALERT=(function(){
         var no=String(d.delivNo);
         if(have.indexOf('"delivNo":"'+no+'"')>=0 || have.indexOf('"delivNo":'+no+',')>=0 || have.indexOf('"delivNo":'+no+'}')>=0) return;
         var q=ns.reduce(function(s,it){ return s+(+it.qty||0); },0);
-        out.push({id:'nsmiss|'+no, g:'🔲 비규격인데 작업지시서로 안 넘어간 납품서 (이 기기)', t:'납품서 '+no+((d.refNo||'').indexOf('54')===0?' · AS':''), sub:'발주 '+md(day)+' · '+ns.slice(0,2).map(function(it){ return it.short||it.name||it.code; }).join(' · ')+(ns.length>2?' 외 '+(ns.length-2):''), q:q+'장', go:"ALERT.nsImport('"+day+"')", goT:'가져오기'});
+        out.push({id:'nsmiss|'+no, day:day, g:'🔲 비규격인데 작업지시서로 안 넘어간 납품서 (이 기기)', t:'납품서 '+no+((d.refNo||'').indexOf('54')===0?' · AS':''), sub:'발주 '+md(day)+' · '+ns.slice(0,2).map(function(it){ return it.short||it.name||it.code; }).join(' · ')+(ns.length>2?' 외 '+(ns.length-2):''), q:q+'장', go:"ALERT.nsImport('"+day+"')", goT:'가져오기'});
       });
     }catch(e){ if(e!==0) console.warn('[확인 안 된 오더] 비규격 안 넘어감', e); }
     // ③ 비규격 작업지시서가 못 푼 줄 — 그 화면이 적어 둔 요약 (nonspec-alerts-v1)
@@ -36730,7 +36738,7 @@ var ALERT=(function(){
       (na.items||[]).forEach(function(x){
         /* 가져올 때 빠진 줄(AS 못 읽음 등)은 그 품명이 든 납품서의 발주일을 찾아 「다시 가져오기」 한 번으로 (2026-12-01) */
         var miss=/^ns-miss\|/.test(x.id), day=miss ? dayOfItemName(x.d) : '';
-        out.push({id:x.id, g:'🔲 비규격 작업지시서가 못 푼 줄', t:x.t, sub:(x.po?'발주 '+md(x.po)+' · ':(day?'발주 '+md(day)+' · ':''))+(x.d||''), q:x.q?x.q+'장':'',
+        out.push({id:x.id, day:(x.po||day), g:'🔲 비규격 작업지시서가 못 푼 줄', t:x.t, sub:(x.po?'발주 '+md(x.po)+' · ':(day?'발주 '+md(day)+' · ':''))+(x.d||''), q:x.q?x.q+'장':'',
           go: day ? "ALERT.nsImport('"+day+"')" : "showMain('jobsheet')", goT: day ? '다시 가져오기' : '열기', noAck:/^ns-std\|/.test(x.id)});
       });
     }catch(e){}
@@ -36746,7 +36754,12 @@ var ALERT=(function(){
       var up=todayUploadGap();
       if(up && up.gap>=2) out.push({id:'upl|'+today(), g:'📥 납품서', t:'납품서를 '+up.gap+'영업일째 안 올렸습니다', sub:'마지막 '+md(up.last), q:'', go:"showMain('delivery')", goT:'올리기'});
     }catch(e){}
-    return out.filter(function(x){ return x.noAck || !ack[x.id]; });
+    var hold=!workDoneToday(), t0=today();
+    held=0;
+    return out.filter(function(x){
+      if(hold && x.day && String(x.day)>=t0){ held++; return false; }   // 오늘 발주분은 오늘 작업(인쇄)을 마친 뒤에만 — 시작도 안 했는데 「놓쳤다」고 하지 않음 (사장님 2026-12-09)
+      return x.noAck || !ack[x.id];
+    });
   }
   var open=false, last=[];
   function render(){
@@ -36840,7 +36853,7 @@ var ALERT=(function(){
   }
   // 펼친 목록은 바깥을 누르면 닫힘 (떠 있는 칸이라 본문을 가리지 않게)
   document.addEventListener('click', function(e){ var b=document.getElementById('alert-bar'); if(open && b && e.target && e.target.isConnected && !b.contains(e.target)){ open=false; render(); } });  // 누른 칸이 다시 그려져 떨어져 나간 것(카드 자신)은 바깥이 아님
-  window.addEventListener('storage', function(e){ if(e.key==='nonspec-alerts-v1'||e.key==='nonspec-rows-v1'||e.key==='nonspec-archive-v1') render(); });
+  window.addEventListener('storage', function(e){ if(e.key==='nonspec-print-log-v1'||e.key==='nonspec-alerts-v1'||e.key==='nonspec-rows-v1'||e.key==='nonspec-archive-v1') render(); });
   setInterval(function(){ try{ render(); }catch(e){} }, 60000);
   setTimeout(function(){ try{ render(); }catch(e){ console.warn('[확인 안 된 오더]', e); } }, 1800);
   return {render:render, ok:ok, go:go, toggle:toggle, forSync:forSync, merge:merge, nsImport:nsImport, undo:undo};
