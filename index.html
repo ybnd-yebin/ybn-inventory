@@ -524,6 +524,19 @@ body{font-family:'Noto Sans KR',sans-serif;background:var(--bg);color:var(--tx1)
     #pg-home .tdy-ax-f{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:8px}
     #pg-home .tdy-lnk{min-height:32px;padding:4px 10px;background:none;border:1px solid var(--b2);border-radius:8px;color:var(--acc);font-size:11.5px;font-weight:700;cursor:pointer;font-family:'Noto Sans KR',sans-serif}
     #pg-home .tdy-lnk.solid{background:var(--acc);border-color:var(--acc);color:#fff}
+    /* 📌 걸려 있는 일 — 할일.md 「사장님이 하실 것」 (Claude 가 고치는 파일을 읽기만) */
+    #pg-home .tdy-pin{border:1px solid var(--b1);border-left:4px solid var(--acc2);border-radius:12px;background:var(--s1);padding:10px 13px;margin-bottom:14px}
+    #pg-home .tdy-pin-h{display:flex;align-items:center;gap:8px;cursor:pointer;flex-wrap:wrap}
+    #pg-home .tdy-pin-h small{color:var(--tx3);font-size:11px}
+    #pg-home .tdy-pin ol{margin:8px 0 0;padding-left:22px}
+    #pg-home .tdy-pin li{font-size:12.5px;line-height:1.55;margin:3px 0;color:var(--tx1)}
+    #pg-home .tdy-pin li .tp-sub{color:var(--tx2);font-size:11.5px}
+    #pg-home .tdy-pin li .tp-tag{color:var(--tx3);font-size:11px;white-space:nowrap}
+    #pg-home .tdy-pin code{font-size:11px}
+    #pg-home .tdy-pin-old{margin-top:6px;font-size:12px;color:var(--tx2)}
+    #pg-home .tdy-pin-old ul{margin:4px 0 0;padding-left:20px}
+    #pg-home .tdy-pin.folded ol,#pg-home .tdy-pin.folded .tdy-pin-old,#pg-home .tdy-pin.folded .tdy-pin-ft{display:none}
+    #pg-home .tdy-pin-ft{margin-top:6px;font-size:11px;color:var(--tx3)}
     #pg-home .tdy-ft{cursor:pointer;display:inline-flex;align-items:center;gap:6px}
     #pg-home .tdy-fc{font-size:11px;font-weight:700;color:var(--tx3);text-transform:none;letter-spacing:0}
     #pg-home .tdy-fc.warn{color:var(--acc4)}
@@ -32241,6 +32254,53 @@ function tdyFoldApply(){
        cnt('tdy-fc-break', b.length?('앞으로 '+b.length+'건'+(now?' · 오늘 '+now:'')):'없음', false); }catch(e){}
   try{ const w=wkOpenPlans().length; cnt('tdy-fc-weekly', w?('이번 주 할 일 '+w):'', false); }catch(e){}
 }
+/* 📌 걸려 있는 일 — 할일.md 의 「🔴 사장님이 하실 것」을 읽어 그대로 보여 줌 (2026-12-09).
+   목록은 Claude 가 파일에서 고칩니다. 앱은 읽기만 — 저장·동기화 없음. 파일을 못 읽으면(더블클릭으로 연 앱 등) 카드를 안 그립니다. */
+var tdyPinSt=null;   // {md, at} — var: 앱을 막 열 때 renderToday 가 먼저 돕니다
+function tdyPinLoad(){
+  if(tdyPinSt&&tdyPinSt.loading&&Date.now()-tdyPinSt.loading<15000) return;   // 15초 넘게 안 오면 다시
+  tdyPinSt=Object.assign(tdyPinSt||{}, {loading:Date.now()});
+  const ac=(typeof AbortController==='function')?new AbortController():null; if(ac) setTimeout(()=>ac.abort(),8000);
+  fetch('할일.md?t='+Date.now(), {cache:'no-store', signal:ac?ac.signal:undefined}).then(r=>r.ok?r.text():Promise.reject(r.status))
+    .then(t=>{ tdyPinSt={md:t, at:Date.now()}; const h=document.getElementById('tdy-pin-host'); if(h) h.innerHTML=tdyPinHtml(); })
+    .catch(e=>{ const n=(tdyPinSt&&tdyPinSt.tries||0)+1; tdyPinSt={md:(tdyPinSt&&tdyPinSt.md)||'', at:Date.now(), err:String(e), tries:n};
+      if(n<3) setTimeout(()=>{ tdyPinSt.at=0; tdyPinLoad(); }, 3000); });   // 두 번 더 해 봄
+}
+function tdyPinInline(s){
+  return etpEsc(s).replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>').replace(/`([^`]+)`/g,'<code>$1</code>')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/~~([^~]+)~~/g,'<s>$1</s>');
+}
+function tdyPinParse(md){
+  const lines=String(md||'').split(/\r?\n/);
+  const s=lines.findIndex(l=>/^##\s.*사장님이 하실 것/.test(l)); if(s<0) return null;
+  let e=lines.findIndex((l,i)=>i>s&&/^##\s/.test(l)); if(e<0) e=lines.length;
+  const items=[], old=[]; let inOld=false, oldHead='';
+  for(const l of lines.slice(s+1,e)){
+    if(/^\|/.test(l)){
+      const c=l.split('|').slice(1,-1).map(x=>x.trim());
+      if(c.length<2 || /^-+$/.test(c[0].replace(/:/g,'')) || c[0]==='#') continue;
+      const what=c[1]||'', at=c.length>3?c[2]:'', since=c.length>3?c[3]:(c[2]||'');
+      const m=what.split(/\s—\s/); items.push({t:m[0], sub:m.slice(1).join(' — '), at, since});
+    } else if(/^\*\*.*넘어온/.test(l)||/^\*\*.*하셨으면/.test(l)){ inOld=true; oldHead=l; }
+    else if(/^\s*-\s+/.test(l)){ (inOld?old:items).push(inOld?l.replace(/^\s*-\s+/,''):{t:l.replace(/^\s*-\s+/,''),sub:'',at:'',since:''}); }
+  }
+  return {items, old, oldHead};
+}
+function tdyPinHtml(){
+  if(!tdyPinSt||(!tdyPinSt.at&&!tdyPinSt.md)){ tdyPinLoad(); if(!tdyPinSt.md) return ''; }
+  else if(Date.now()-(tdyPinSt.at||0)>10*60*1000) tdyPinLoad();   // 10분마다 새로 읽음
+  const p=tdyPinParse(tdyPinSt.md); if(!p||!p.items.length) return '';
+  const fold=!!tdyFoldGet().pin;
+  const li=p.items.map(x=>`<li>${tdyPinInline(x.t)}${x.sub?` <span class="tp-sub">— ${tdyPinInline(x.sub)}</span>`:''}${(x.at||x.since)?` <span class="tp-tag">· ${tdyPinInline([x.at,x.since].filter(Boolean).join(' · '))}</span>`:''}</li>`).join('');
+  const old=p.old.length?`<details class="tdy-pin-old"><summary style="cursor:pointer">🕘 <b>예전 목록에서 넘어온 것 ${p.old.length}가지</b> — 하셨으면 Claude 에게 「했어」만</summary><ul>${p.old.map(x=>`<li>${tdyPinInline(x)}</li>`).join('')}</ul></details>`:'';
+  return `<div class="tdy-pin${fold?' folded':''}" id="tdy-pin">
+    <div class="tdy-pin-h" onclick="tdyPinFold()"><b>📌 걸려 있는 일</b><span class="tdy-fc warn">${p.items.length}</span>${p.old.length?`<small>+ 확인할 것 ${p.old.length}</small>`:''}
+      <span class="tdy-chev" style="margin-left:auto;font-size:11px;color:var(--tx3)">${fold?'펼치기 ▾':'접기 ▴'}</span></div>
+    <ol>${li}</ol>${old}
+    <div class="tdy-pin-ft">이 목록은 Claude 가 고칩니다 — 끝난 일·새로 걸 일은 말씀만 주십시오.</div></div>`;
+}
+function tdyPinFold(){ const st=tdyFoldGet(); st.pin=!st.pin; try{ localStorage.setItem('ybn-tdy-fold-v1', JSON.stringify(st)); }catch(e){}
+  const h=document.getElementById('tdy-pin-host'); if(h) h.innerHTML=tdyPinHtml(); }
 var tdyAxOpen=null;
 function tdyAxToggle(k){ if(!tdyAxOpen) tdyAxOpen={}; tdyAxOpen[k]=!tdyAxOpen[k]; renderToday(); }
 
@@ -32293,6 +32353,7 @@ function renderToday(){
     deliv:{label:'납품서', n:upl?1:null, text:upl?(upl.gap>=1?upl.gap+'일':'오늘'):'-', tone:uplLate?'red':'', sub:upl?('마지막 '+upl.last.slice(5).replace('-','/')+(upl.gap>=1?' · 영업일 밀림':' 올림')):'', zero:'올린 것 없음', title:'마지막으로 납품서를 올린 날', go:"showMain('delivery')"},
   };
   hh += `<div class="tdy-stats">${['todo','blocked','order','wait','late','fresh','deliv'].map(k=>S(C[k])).join('')}</div>`;
+  hh += `<div id="tdy-pin-host">${safe(()=>tdyPinHtml(),'')}</div>`;
 
   // ── 모바일 전용 (560px 이하에서만 보임) — 오늘 할 일 · 경고 3 · 오늘 일정 · 빠른 메뉴 · 진행중 발주
   const dayItems=safe(()=>bdCardsAll().filter(c=>bdDateOf(c)===td).sort(bdSort), []);
