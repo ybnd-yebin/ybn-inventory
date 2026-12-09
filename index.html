@@ -2726,6 +2726,16 @@ body{font-family:'Noto Sans KR',sans-serif;background:var(--bg);color:var(--tx1)
     <div class="tbl-wrap" id="bas-stockTbl" style="margin-top:8px"></div>
   </div>
 
+  <!-- 📈 출고 흐름 (사장님 2026-12-09 「부족 타이밍보다 어느 정도 빠져나가는지 흐름만」) — 보기만, 재고·등급 계산에는 안 섞음 -->
+  <div class="card" id="bas-flowCard">
+    <div class="bas-ph">
+      <div><h2>📈 출고 흐름 <span class="bas-cnt" id="bas-flowCnt"></span></h2>
+        <div class="sub" id="bas-flowSub">지난 출고 · 이번 달 추정 · 앞으로 주별 예시</div></div>
+    </div>
+    <div id="bas-flowNote"></div>
+    <div class="tbl-wrap" id="bas-flowTbl" style="margin-top:8px"></div>
+  </div>
+
   <!-- 「📅 일자별 출고」 표는 재고 기록 탭의 「모델 × 일자」 와 같은 표라 그쪽 하나로 모았습니다(2026-10-26). renderNow 의 renderSrmGrid('nowGrid') 는 칸이 없으면 그냥 지나갑니다 -->
   <details class="card" id="bas-aheadCard" style="padding:0">
     <summary style="padding:12px 14px;cursor:pointer;font-size:15px;font-weight:700;list-style:none">
@@ -33745,6 +33755,69 @@ function renderYesiCmp(){
       return head+more;
     }).join('')+`</tbody></table>`+oldBtn;
 }
+/* ========== 📈 출고 흐름 (사장님 2026-12-09) ==========
+   바스는 한샘이 모자랄 때 발주하는 게 아니라, 우리가 미리 만들어 두는 품목입니다. 그래서 「언제 모자라나」가 아니라
+   「얼마씩 빠져나가나」만 봅니다. 앞날 하루치 = 판매오더가 있으면 그것, 없으면 마지막 예시(yesiAhead 와 같은 규칙).
+   보기만 — 예상 재고·등급·발주·매출은 안 바뀝니다. */
+const FLOW_PAST_DAYS=28, FLOW_WEEKS=4;
+function flowSrmQty(day){
+  const m={}; const e=(ST.srm||{})[day]; if(!e) return null;
+  (e.rows||[]).forEach(r=>{ m[r.code]=(m[r.code]||0)+(r.qty||0); }); return m;
+}
+function renderFlow(){
+  const host=$b('flowTbl'); if(!host) return;
+  const note=$b('flowNote'), cnt=$b('flowCnt'), sub=$b('flowSub');
+  const sn=yesiLatest(null), age=sn?daysBetween(sn.date,TODAY):null;
+  const useYesi=!!(sn && age<=YESI_STALE_DAYS);
+  const yrow={}; if(useYesi) sn.rows.forEach(r=>{ yrow[r.code]=r.daily||{}; });
+  const ym=TODAY.slice(0,7);
+  /* 앞날 하루치 — 판매오더(예정·확정)가 있으면 그것, 없으면 예시 */
+  const fut=(code,day)=>{ const s=flowSrmQty(day); if(s) return {q:s[code]||0,src:'srm'}; return {q:useYesi?Number((yrow[code]||{})[day]||0):0,src:'yesi'}; };
+  const weeks=[]; for(let w=0;w<FLOW_WEEKS;w++){ const a=addDays(TODAY,1+w*7), b=addDays(TODAY,7+w*7); weeks.push({a,b}); }
+  const codes=allCodes().filter(c=>!isDisc(c));
+  const MK=makeQtyMap();
+  const rows=codes.map(c=>{
+    let past=0, mDone=0, mRest=0, mRestSrm=0;
+    srmDays().forEach(day=>{
+      if(day>TODAY) return; const q=(flowSrmQty(day)||{})[c]||0; if(!q) return;
+      if(day>addDays(TODAY,-FLOW_PAST_DAYS)) past+=q;
+      if(day.slice(0,7)===ym) mDone+=q;
+    });
+    for(let i=1;i<=31;i++){ const day=addDays(TODAY,i); if(day.slice(0,7)!==ym) break; const f=fut(c,day); mRest+=f.q; if(f.src==='srm') mRestSrm+=f.q; }
+    const wk=weeks.map(w=>{ let q=0; for(let day=w.a; day<=w.b; day=addDays(day,1)) q+=fut(c,day).q; return q; });
+    const s=stockOf(c);
+    return {c,s,past,mDone,mRest,mRestSrm,month:mDone+mRest,wk,ahead:wk.reduce((a,x)=>a+x,0),mk:MK[c]||0};
+  }).filter(r=>r.past||r.month||r.ahead);
+  rows.sort((a,b)=>(b.month+b.ahead)-(a.month+a.ahead));
+  const n=rows.length;
+  if(cnt) cnt.textContent=n?`${n}종`:'';
+  /* 예시가 얼마나 맞았나 — 비교 표와 같은 값 */
+  const cd=(typeof yesiCmpDays==='function')?yesiCmpDays().slice(0,20):[];
+  const A=cd.reduce((a,x)=>a+x.A,0), H=cd.reduce((a,x)=>a+x.hit,0);
+  const hitTxt=A?` · 최근 ${cd.length}일 예시 맞은 몫 ${fmt(H/A*100)}%`:'';
+  if(sub) sub.textContent=sn?`${sn.date} 예시 기준${sn.end?` (예시 끝 ${sn.end})`:''}${hitTxt}`:'아직 넣은 예시 없음 — 지난 출고만 봅니다';
+  if(note) note.innerHTML=(sn&&!useYesi)?`<div class="alert warn" style="margin:6px 0 0">마지막 예시가 <b>${sn.date}</b>(${age}일 전)라 앞날 칸은 판매오더만 셉니다. 「발주·납품」 탭에서 오늘 예시를 넣어 주십시오.</div>`
+    : `<div class="mini" style="margin-top:4px;color:var(--sub)">앞날 칸은 판매오더가 들어온 날은 판매오더, 아닌 날은 예시입니다. 예시는 후보라 재고·등급 계산에는 안 넣습니다.</div>`;
+  if(!n){ host.innerHTML='<div class="empty">아직 견줄 출고 자료가 없습니다.</div>'; return; }
+  const md=(x)=>x.slice(5).replace('-','/');
+  const T={past:0,mDone:0,mRest:0,month:0,wk:weeks.map(()=>0),ahead:0,mk:0,stock:0};
+  rows.forEach(r=>{ T.past+=r.past; T.mDone+=r.mDone; T.mRest+=r.mRest; T.month+=r.month; T.ahead+=r.ahead; T.mk+=r.mk; T.stock+=r.s.stock; r.wk.forEach((q,i)=>T.wk[i]+=q); });
+  const v=q=>q?fmt(q):'-';
+  const mon=Number(ym.slice(5));
+  const head=`<tr><th>제품</th><th class="num">창고 재고</th><th class="num">제작중</th><th class="num">지난 4주 출고</th>
+    <th class="num">${mon}월 나감</th><th class="num">${mon}월 남은 날</th><th class="num">${mon}월 추정</th>
+    ${weeks.map(w=>`<th class="num">${md(w.a)}~${md(w.b)}</th>`).join('')}<th class="num">앞으로 4주</th></tr>`;
+  const tot=`<tr style="background:var(--panel2);font-weight:700"><td>합계</td><td class="num">${fmt(T.stock)}</td><td class="num">${v(T.mk)}</td><td class="num">${v(T.past)}</td>
+    <td class="num">${v(T.mDone)}</td><td class="num">${v(T.mRest)}</td><td class="num">${v(T.month)}</td>${T.wk.map(q=>`<td class="num">${v(q)}</td>`).join('')}<td class="num">${v(T.ahead)}</td></tr>`;
+  const body=rows.map(r=>{
+    const nm=nmSplit(nameOf(r.c));
+    return `<tr><td><b>${nm[0]}</b><div class="mini">${nm[1]?nm[1]+' · ':''}${r.c}</div></td>
+      <td class="num">${r.s.anchor==='입고'&&r.s.stock>0?'≥':''}${r.s.stock}</td><td class="num">${v(r.mk)}</td><td class="num">${v(r.past)}</td>
+      <td class="num">${v(r.mDone)}</td><td class="num" title="${r.mRestSrm?`판매오더 ${r.mRestSrm} + 예시 ${r.mRest-r.mRestSrm}`:'예시'}">${v(r.mRest)}</td><td class="num"><b>${v(r.month)}</b></td>
+      ${r.wk.map(q=>`<td class="num">${v(q)}</td>`).join('')}<td class="num"><b>${v(r.ahead)}</b></td></tr>`;
+  }).join('');
+  host.innerHTML=`<table style="min-width:900px"><thead>${head}</thead><tbody>${tot}${body}</tbody></table>`;
+}
 function allCodes(){
   const s=new Set();
   ST.snaps.forEach(sn=>sn.rows.forEach(r=>s.add(r.code)));
@@ -35668,7 +35741,7 @@ function onSrmCodeInput(){
   }
   el.textContent=`→ ${c} · ${nameOf(c)}`; el.style.color='#3f7d4e';
 }
-function refresh(){fillSelects();renderNow();renderSlips();renderPos();renderOrderTable();renderSnaps();renderDelivs();renderHit();renderYesiCmp();renderClose();renderCloseCmp();renderPrices();renderSrm();renderStock();renderAhead();renderCounts();renderBackup();renderMigrate();}
+function refresh(){fillSelects();renderNow();renderSlips();renderPos();renderOrderTable();renderSnaps();renderDelivs();renderHit();renderYesiCmp();renderClose();renderCloseCmp();renderPrices();renderSrm();renderStock();renderFlow();renderAhead();renderCounts();renderBackup();renderMigrate();}
 
 _root().querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
   _root().querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
