@@ -3161,7 +3161,10 @@ async function copyNode(nodeId, btnId, fname){
     if(nodeId==='boardCapture'){ const th=vis[0].querySelector('thead th.td-col'); if(th) w-=th.getBoundingClientRect().width; }
     node.style.width=Math.ceil(w)+'px';
   }
-  const restoreW=()=>{ node.style.width=nodeW; };
+  // 색 설명(범례)은 이미지에 안 넣음 (사장님 2026-12-09) — 빈 띠가 남지 않게 찍는 동안만 숨김
+  const legs=[...node.querySelectorAll('.legend')].map(el=>({el, d:el.style.display}));
+  legs.forEach(o=>{ o.el.style.display='none'; });
+  const restoreW=()=>{ node.style.width=nodeW; legs.forEach(o=>{ o.el.style.display=o.d; }); };
   try{
     // 상단 안내문(board-asof)은 화면엔 두되 이미지엔 안 넣음(길어서 배경이 늘어나는 것 방지)
     const canvas=await html2canvas(node,{scale:2,backgroundColor:'#ffffff',ignoreElements:el=>el.classList&&(el.classList.contains('board-asof')||el.classList.contains('lg-td')||(nodeId==='boardCapture'&&!(el.closest&&el.closest('.bm'))&&(el.classList.contains('td-col')||(el.dataset&&el.dataset.tdonly)))||el.classList.contains('bm-days')||(el.tagName==='BUTTON'&&el.parentNode&&el.parentNode.classList&&el.parentNode.classList.contains('bm-nav')))});
