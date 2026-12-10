@@ -2742,8 +2742,8 @@ body{font-family:'Noto Sans KR',sans-serif;background:var(--bg);color:var(--tx1)
   <!-- 📈 출고 흐름 (사장님 2026-12-09 「부족 타이밍보다 어느 정도 빠져나가는지 흐름만」) — 보기만, 재고·등급 계산에는 안 섞음 -->
   <div class="card" id="bas-flowCard">
     <div class="bas-ph">
-      <div><h2>📈 출고 흐름 <span class="bas-cnt" id="bas-flowCnt"></span></h2>
-        <div class="sub" id="bas-flowSub">지난 출고 · 이번 달 추정 · 앞으로 주별 예시</div></div>
+      <div><h2>📈 보름 출고 · 다음 발주 <span class="bas-cnt" id="bas-flowCnt"></span></h2>
+        <div class="sub" id="bas-flowSub">보름 출고 · 지금 재고 · 다음 발주 예상</div></div>
     </div>
     <div id="bas-flowNote"></div>
     <div class="tbl-wrap" id="bas-flowTbl" style="margin-top:8px"></div>
@@ -33822,7 +33822,7 @@ function renderYesiCmp(){
    바스는 한샘이 모자랄 때 발주하는 게 아니라, 우리가 미리 만들어 두는 품목입니다. 그래서 「언제 모자라나」가 아니라
    「얼마씩 빠져나가나」만 봅니다. 앞날 하루치 = 판매오더가 있으면 그것, 없으면 마지막 예시(yesiAhead 와 같은 규칙).
    보기만 — 예상 재고·등급·발주·매출은 안 바뀝니다. */
-const FLOW_PAST_DAYS=28, FLOW_WEEKS=4;
+const FLOW_PAST_DAYS=28, FLOW_WEEKS=4, FLOW_HALF_DAYS=15;
 function flowSrmQty(day){
   const m={}; const e=(ST.srm||{})[day]; if(!e) return null;
   (e.rows||[]).forEach(r=>{ m[r.code]=(m[r.code]||0)+(r.qty||0); }); return m;
@@ -33836,22 +33836,32 @@ function renderFlow(){
   const ym=TODAY.slice(0,7);
   /* 앞날 하루치 — 판매오더(예정·확정)가 있으면 그것, 없으면 예시 */
   const fut=(code,day)=>{ const s=flowSrmQty(day); if(s) return {q:s[code]||0,src:'srm'}; return {q:useYesi?Number((yrow[code]||{})[day]||0):0,src:'yesi'}; };
-  const weeks=[]; for(let w=0;w<FLOW_WEEKS;w++){ const a=addDays(TODAY,1+w*7), b=addDays(TODAY,7+w*7); weeks.push({a,b}); }
+  /* 2026-12-10 사장님 「예시를 올리면 뭐가 달라지는 거야 · 보름치 예상 · 지금 재고 · 언제쯤 발주 올지 한눈에」
+     품목마다: 지금 재고(추정) · 제작중 · 보름 예시 출고 · 보름 뒤 재고 · 보통 발주가 오는 재고(지난 발주에서 배운 값 orderPointLearned) ·
+     그 재고에 닿는 날 = 다음 발주 예상일 · 보통 발주 수량(지난 발주 평균). 리드타임으로 거꾸로 세지 않습니다(바스 4일 표시 전용). */
+  const HALF=FLOW_HALF_DAYS;
+  const horizon=useYesi&&sn.end ? Math.max(HALF, Math.min(45, daysBetween(TODAY, sn.end))) : HALF;
   const codes=allCodes().filter(c=>!isDisc(c));
   const MK=makeQtyMap();
   const rows=codes.map(c=>{
-    let past=0, mDone=0, mRest=0, mRestSrm=0;
-    srmDays().forEach(day=>{
-      if(day>TODAY) return; const q=(flowSrmQty(day)||{})[c]||0; if(!q) return;
-      if(day>addDays(TODAY,-FLOW_PAST_DAYS)) past+=q;
-      if(day.slice(0,7)===ym) mDone+=q;
-    });
-    for(let i=1;i<=31;i++){ const day=addDays(TODAY,i); if(day.slice(0,7)!==ym) break; const f=fut(c,day); mRest+=f.q; if(f.src==='srm') mRestSrm+=f.q; }
-    const wk=weeks.map(w=>{ let q=0; for(let day=w.a; day<=w.b; day=addDays(day,1)) q+=fut(c,day).q; return q; });
-    const s=stockOf(c);
-    return {c,s,past,mDone,mRest,mRestSrm,month:mDone+mRest,wk,ahead:wk.reduce((a,x)=>a+x,0),mk:MK[c]||0};
-  }).filter(r=>r.past||r.month||r.ahead);
-  rows.sort((a,b)=>(b.month+b.ahead)-(a.month+a.ahead));
+    const s=stockOf(c), mk=MK[c]||0;
+    let half=0, halfSrm=0, run=s.stock, when=null, whenYesi=false;
+    const lp=orderPointLearned(c);
+    const pt=lp?Math.round(lp.avg):null;
+    const pos=(ST.pos||[]).filter(p=>p.code===c && p.qty);
+    const ordQ=pos.length?Math.round(pos.reduce((a,p)=>a+Number(p.qty||0),0)/pos.length):null;
+    const nowHit = pt!=null && (s.stock+mk)<=pt;
+    for(let i=1;i<=horizon;i++){
+      const day=addDays(TODAY,i), f=fut(c,day);
+      run-=f.q;
+      if(i<=HALF){ half+=f.q; if(f.src==='srm') halfSrm+=f.q; }
+      if(pt!=null && !nowHit && !when && (run+mk)<=pt){ when=day; whenYesi=f.src==='yesi'; }
+    }
+    let past=0; srmDays().forEach(day=>{ if(day>TODAY||day<=addDays(TODAY,-FLOW_PAST_DAYS)) return; past+=(flowSrmQty(day)||{})[c]||0; });
+    return {c,s,mk,half,halfSrm,after:s.stock-half,pt,lp,ordQ,nowHit,when,whenYesi,past};
+  }).filter(r=>r.half||r.past||r.mk||r.s.stock);
+  const rank=r=> r.nowHit?0 : r.when?1 : r.pt!=null?2 : 3;
+  rows.sort((a,b)=> rank(a)-rank(b) || String(a.when||'').localeCompare(String(b.when||'')) || b.half-a.half);
   const n=rows.length;
   if(cnt) cnt.textContent=n?`${n}종`:'';
   /* 예시가 얼마나 맞았나 — 비교 표와 같은 값 */
@@ -33860,26 +33870,32 @@ function renderFlow(){
   const hitTxt=A?` · 최근 ${cd.length}일 예시 맞은 몫 ${fmt(H/A*100)}%`:'';
   if(sub) sub.textContent=sn?`${sn.date} 예시 기준${sn.end?` (예시 끝 ${sn.end})`:''}${hitTxt}`:'아직 넣은 예시 없음 — 지난 출고만 봅니다';
   if(note) note.innerHTML=(sn&&!useYesi)?`<div class="alert warn" style="margin:6px 0 0">마지막 예시가 <b>${sn.date}</b>(${age}일 전)라 앞날 칸은 판매오더만 셉니다. 「발주·납품」 탭에서 오늘 예시를 넣어 주십시오.</div>`
-    : `<div class="mini" style="margin-top:4px;color:var(--sub)">앞날 칸은 판매오더가 들어온 날은 판매오더, 아닌 날은 예시입니다. 예시는 후보라 재고·등급 계산에는 안 넣습니다.</div>`;
+    : `<div class="mini" style="margin-top:4px;color:var(--sub)"><b>예시를 넣으면</b> 판매오더가 아직 없는 앞날을 예시 수량으로 채워 「보름 출고」·「다음 발주 예상」이 나옵니다(없으면 판매오더만 셉니다). 다음 발주 예상 = 남은 재고가 「보통 발주 오는 재고」(지난 발주 때 재고의 평균)까지 내려가는 날. 보기만 — 재고·등급 계산은 그대로.</div>`;
   if(!n){ host.innerHTML='<div class="empty">아직 견줄 출고 자료가 없습니다.</div>'; return; }
-  const md=(x)=>x.slice(5).replace('-','/');
-  const T={past:0,mDone:0,mRest:0,month:0,wk:weeks.map(()=>0),ahead:0,mk:0,stock:0};
-  rows.forEach(r=>{ T.past+=r.past; T.mDone+=r.mDone; T.mRest+=r.mRest; T.month+=r.month; T.ahead+=r.ahead; T.mk+=r.mk; T.stock+=r.s.stock; r.wk.forEach((q,i)=>T.wk[i]+=q); });
+  const md=x=>x.slice(5).replace('-','/');
+  const DW=['일','월','화','수','목','금','토'];
   const v=q=>q?fmt(q):'-';
-  const mon=Number(ym.slice(5));
-  const head=`<tr><th>제품</th><th class="num">창고 재고</th><th class="num">제작중</th><th class="num">지난 4주 출고</th>
-    <th class="num">${mon}월 나감</th><th class="num">${mon}월 남은 날</th><th class="num">${mon}월 추정</th>
-    ${weeks.map(w=>`<th class="num">${md(w.a)}~${md(w.b)}</th>`).join('')}<th class="num">앞으로 4주</th></tr>`;
-  const tot=`<tr style="background:var(--panel2);font-weight:700"><td>합계</td><td class="num">${fmt(T.stock)}</td><td class="num">${v(T.mk)}</td><td class="num">${v(T.past)}</td>
-    <td class="num">${v(T.mDone)}</td><td class="num">${v(T.mRest)}</td><td class="num">${v(T.month)}</td>${T.wk.map(q=>`<td class="num">${v(q)}</td>`).join('')}<td class="num">${v(T.ahead)}</td></tr>`;
+  const T={stock:0,mk:0,half:0,after:0}; rows.forEach(r=>{ T.stock+=r.s.stock; T.mk+=r.mk; T.half+=r.half; T.after+=r.after; });
+  const head=`<tr><th>제품</th><th class="num">지금 재고<div class="mini">추정</div></th><th class="num">제작중</th>
+    <th class="num">보름 출고<div class="mini">${md(addDays(TODAY,1))}~${md(addDays(TODAY,HALF))}</div></th><th class="num">보름 뒤 재고</th>
+    <th class="num">보통 발주 오는 재고</th><th>다음 발주 예상</th><th class="num">보통 발주량</th></tr>`;
+  const tot=`<tr style="background:var(--panel2);font-weight:700"><td>합계</td><td class="num">${fmt(T.stock)}</td><td class="num">${v(T.mk)}</td>
+    <td class="num">${v(T.half)}</td><td class="num">${fmt(T.after)}</td><td></td><td></td><td></td></tr>`;
   const body=rows.map(r=>{
     const nm=nmSplit(nameOf(r.c));
+    const ge=r.s.anchor==='입고'&&r.s.stock>0?'≥':'';
+    const whenCell = r.nowHit ? `<b style="color:var(--warn)">지금쯤</b><div class="mini">이미 그 재고 아래${r.mk?' · 제작중 포함':''}</div>`
+      : r.when ? `<b>${md(r.when)} (${DW[new Date(r.when+"T00:00:00").getDay()]})</b><div class="mini">${daysBetween(TODAY,r.when)}일 뒤${r.whenYesi?' · 예시 기준':''}</div>`
+      : r.pt!=null ? `<span class="mini">${useYesi&&sn.end?md(sn.end)+'까지 없음':'보름 안엔 없음'}</span>`
+      : `<span class="mini">지난 발주 없음</span>`;
+    const ptCell = r.pt!=null ? `${fmt(r.pt)}장<div class="mini">${r.lp.n}회 · ${r.lp.min}~${r.lp.max}</div>` : '-';
     return `<tr><td><b>${nm[0]}</b><div class="mini">${nm[1]?nm[1]+' · ':''}${r.c}</div></td>
-      <td class="num">${r.s.anchor==='입고'&&r.s.stock>0?'≥':''}${r.s.stock}</td><td class="num">${v(r.mk)}</td><td class="num">${v(r.past)}</td>
-      <td class="num">${v(r.mDone)}</td><td class="num" title="${r.mRestSrm?`판매오더 ${r.mRestSrm} + 예시 ${r.mRest-r.mRestSrm}`:'예시'}">${v(r.mRest)}</td><td class="num"><b>${v(r.month)}</b></td>
-      ${r.wk.map(q=>`<td class="num">${v(q)}</td>`).join('')}<td class="num"><b>${v(r.ahead)}</b></td></tr>`;
+      <td class="num"><b>${ge}${r.s.stock}</b></td><td class="num">${v(r.mk)}</td>
+      <td class="num" title="${r.halfSrm?`판매오더 ${r.halfSrm} + 예시 ${r.half-r.halfSrm}`:'예시'}">${v(r.half)}</td>
+      <td class="num" style="${r.after<0?'color:var(--bad)':''}">${ge}${r.after}</td>
+      <td class="num">${ptCell}</td><td>${whenCell}</td><td class="num">${r.ordQ?fmt(r.ordQ)+'장':'-'}</td></tr>`;
   }).join('');
-  host.innerHTML=`<table style="min-width:900px"><thead>${head}</thead><tbody>${tot}${body}</tbody></table>`;
+  host.innerHTML=`<style>#bas-flowTbl th,#bas-flowTbl td{white-space:normal}#bas-flowTbl td:first-child{min-width:150px}</style><table style="min-width:640px"><thead>${head}</thead><tbody>${tot}${body}</tbody></table>`;
 }
 function allCodes(){
   const s=new Set();
