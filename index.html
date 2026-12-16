@@ -15330,7 +15330,8 @@ function curCatVendors(){
   const base=Object.assign({}, OD_CATALOG[cat]||{});
   // 사용자가 추가한 발주처는 기본 '일반' 종류 하나로 생성
   (odCustomVendors[cat]||[]).forEach(name=>{
-    if(!base[name]) base[name]=[{type:'일반', thick:'', title:cat+' 발주', bigo:'', pname:'', sizeMode:true, hint:'직접 추가한 발주처 · 규격·수량 직접 입력. 종류(두께·비고 자동 등)가 필요하면 클로드에게 요청하세요.'}];
+    if(!base[name]) base[name]=[{type:'일반', thick:'', title:cat+' 발주', bigo:'', pname:'', sizeMode:true, hint:'직접 추가한 발주처 · 규격·수량 직접 입력. 종류(두께·비고 자동 등)가 필요하면 클로드에게 요청하세요.'}]
+      .concat(typeof odTypeCustomOf==='function' ? odTypeCustomOf(name) : []);
   });
   return base;
 }
@@ -15521,13 +15522,40 @@ function renderOrderPage(){
 var LS_OD_TYPECFG='ybn-od-typecfg-v1';
 var odTypeCfg=(function(){ try{ return JSON.parse(localStorage.getItem(LS_OD_TYPECFG))||{}; }catch(e){ return {}; } })();
 function odTypeCfgSave(sync){ try{ localStorage.setItem(LS_OD_TYPECFG, JSON.stringify(odTypeCfg)); }catch(e){} if(sync!==false && typeof autoSync==='function') autoSync(); }
+setTimeout(()=>{ try{ odTypeCustomApply(); }catch(e){} }, 0);   // 열 때 한 번 — 직접 더한 종류를 목록에 붙임
 function odTypeCfgMerge(x){
   if(!x || typeof x!=='object') return false;
   if(!odTypeCfg || typeof odTypeCfg!=='object') odTypeCfg={};   // 앱을 막 열 때(아래 var 가 아직 안 돈 때) 받아도 되게
   let ch=false;
   Object.keys(x).forEach(v=>{ const a=x[v], b=odTypeCfg[v]; if(a && String(a.at||'')>String((b&&b.at)||'')){ odTypeCfg[v]=a; ch=true; } });
-  if(ch){ odTypeCfgSave(false); try{ const vs=document.getElementById('od-vendor'); if(vs && vs.value) odVendorChanged(true); }catch(e){} }
+  if(ch){ odTypeCfgSave(false); try{ odTypeCustomApply(); }catch(e){} try{ const vs=document.getElementById('od-vendor'); if(vs && vs.value) odVendorChanged(true); }catch(e){} }
   return ch;
+}
+/* ＋ 사장님이 직접 더한 종류 (2026-12-16 「내가 목록 넣을 수 있도록」) — 목록 줄에 `add:{title, lb(줄 비고), spec}` 가 붙은 것.
+   열쇠 `type` 은 처음 더할 때 적은 이름으로 굳힙니다(나중에 보이는 이름을 바꿔도 발주 기록은 그대로 이어짐).
+   코드 목록(OD_CATALOG) 그 발주처 배열 **끝에** 붙여 넣어 다시 발주·고치기·단가 찾기가 모두 같은 길로 찾습니다(`custom:true`).
+   붙인 것은 열 때·받을 때·저장할 때마다 걷었다 다시 붙임 — 지운 종류는 목록에서 빠지고 옛 발주 기록은 글자 그대로 남습니다.
+   단가는 없습니다(마감 명세서에 「단가 없음」) — 필요하면 클로드에게. */
+function odTypeCustomPreset(it){
+  const a=it.add||{}, n=String(it.n||it.t||'').trim(), sp=a.spec||odTypeSplit(n).c||'';
+  const base=odTypeSplit(n).b || n;
+  return { type:it.t, custom:true, _add:a, grp:it.g||'', pick:n, thick:base, title:String(a.title||'').trim()||base.replace(/\s+/g,''),
+    bigo:'', noBigoMemo:true, lineBigo:String(a.lb||'').trim(), pname:sp==='비규격'?'비규격':'', sizeMode:true, fname:base,
+    hint:'직접 더한 종류 · 사이즈 직접 입력' + (a.lb?' · 줄 비고 '+a.lb:'') };
+}
+function odTypeCustomOf(vendor){
+  const c=(typeof odTypeCfg==='object' && odTypeCfg) ? odTypeCfg[vendor] : null;
+  if(!c || c.reset || !Array.isArray(c.items)) return [];
+  return c.items.filter(it=>it && it.add && it.t).map(odTypeCustomPreset);
+}
+function odTypeCustomApply(){
+  if(typeof OD_CATALOG==='undefined') return;
+  Object.keys(OD_CATALOG).forEach(cat=>{ const V=OD_CATALOG[cat]; Object.keys(V).forEach(v=>{
+    const arr=V[v]; if(!Array.isArray(arr)) return;
+    for(let k=arr.length-1;k>=0;k--) if(arr[k] && arr[k].custom) arr.splice(k,1);
+    const have=new Set(arr.map(p=>p.type));
+    odTypeCustomOf(v).forEach(p=>{ if(!have.has(p.type)){ arr.push(p); have.add(p.type); } });
+  }); });
 }
 // 보이는 차례 — [{i(원래 자리), type, grp, name}]
 function odTypeView(vendor, presets){
@@ -15583,7 +15611,7 @@ function odTypePickRender(){
   const cols=(gw ? `${gw}px ` : `0 `) + (hasC ? `minmax(0,1fr) auto` : `minmax(0,1fr) 0`);
   box.style.setProperty('--od-tp-cols', cols); btn.style.setProperty('--od-tp-cols', cols);
   box.innerHTML=shown.map(x=>`<div class="od-tp-row${String(x.i)===cur?' on':''}" onclick="odTypePick(${x.i})">${odTypeRowHtml(x,gw,hasBoth)}</div>`).join('')
-    + `<div class="od-tp-edit" onclick="odTypePickClose();odTypeEditOpen()">✏️ 목록 고치기 (이름 · 앞 이름 · 차례)</div>`;
+    + `<div class="od-tp-edit" onclick="odTypePickClose();odTypeEditOpen()">✏️ 목록 고치기 (이름 · 차례 · ＋ 종류 추가)</div>`;
   const x=list.find(y=>String(y.i)===cur) || list[0];
   btn.innerHTML = x ? `<span class="od-tp-row" style="flex:1;min-width:0">${odTypeRowHtml(x,gw,hasBoth)}</span><span style="color:var(--tx3);font-size:11px">▾</span>` : '';
 }
@@ -15629,7 +15657,9 @@ let odTypeEditRows=null, odTypeEditVendor='';
 function odTypeEditOpen(){
   const vendor=document.getElementById('od-vendor').value; if(!vendor) return;
   odTypeEditVendor=vendor;
-  odTypeEditRows=odTypeView(vendor, curCatVendors()[vendor]||[]).map(x=>({ t:x.type, g:x.grp, n:x.name }));
+  const ps=curCatVendors()[vendor]||[];
+  odTypeEditRows=odTypeView(vendor, ps).map(x=>{ const p=ps[x.i]||{}; const r={ t:x.type, g:x.grp, n:x.name };
+    if(p.custom){ const a=p._add||{}; r.add={ title:a.title||'', lb:a.lb||'', spec:a.spec||'' }; } return r; });
   let m=document.getElementById('od-tp-modal');
   if(!m){ m=document.createElement('div'); m.id='od-tp-modal'; m.className='modal-bg'; m.onclick=e=>{ if(e.target===m) m.classList.remove('on'); }; document.body.appendChild(m); }
   odTypeEditRender(); m.classList.add('on');
@@ -15643,8 +15673,14 @@ function odTypeEditRender(){
     <div style="font-size:11px;color:var(--tx3);margin-bottom:10px;line-height:1.6">앞 이름을 적으면 「앞 이름 ㅣ 이름」으로 보입니다. ↑↓ 로 차례를 바꿉니다. 저장하면 모든 기기에 같이 보입니다.<br>발주 기록·단가는 원래 종류 이름(회색 작은 글씨)으로 그대로 이어집니다.</div>
     <div style="display:grid;grid-template-columns:auto minmax(70px,.6fr) minmax(0,1.4fr);gap:6px;align-items:center;max-height:55vh;overflow-y:auto">
       <span style="font-size:10.5px;color:var(--tx3)">차례</span><span style="font-size:10.5px;color:var(--tx3)">앞 이름</span><span style="font-size:10.5px;color:var(--tx3)">보이는 이름</span>
-      ${R.map((r,i)=>`<span style="display:flex;gap:3px">${mv(i,-1,i===0)}${mv(i,1,i===R.length-1)}</span>${inp(i,'g','(없음)')}<span style="display:flex;flex-direction:column;gap:2px;min-width:0">${inp(i,'n','이름')}<small style="font-size:10px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${_odEsc(r.t)}</small></span>`).join('')}
+      ${R.map((r,i)=>`<span style="display:flex;gap:3px">${mv(i,-1,i===0)}${mv(i,1,i===R.length-1)}</span>${inp(i,'g','(없음)')}<span style="display:flex;flex-direction:column;gap:2px;min-width:0">${r.add?`<span style="display:flex;gap:4px;align-items:center">${inp(i,'n','이름 (예: 5T 브론즈 비규격)')}<button onclick="odTypeEditDel(${i})" title="이 종류 빼기" style="flex:0 0 auto;padding:2px 7px;border:1px solid var(--b2);border-radius:6px;background:var(--s1);color:var(--tx3);cursor:pointer">✕</button></span>`:inp(i,'n','이름')}${r.add?`<span style="display:flex;gap:4px;align-items:center;font-size:10.5px;color:var(--tx3)">
+          <span style="display:flex;border:1px solid var(--b2);border-radius:6px;overflow:hidden;flex:0 0 auto">${['정규격','비규격'].map(k=>`<button onclick="odTypeEditSpec(${i},'${k}')" style="border:none;padding:3px 8px;font-size:11px;cursor:pointer;background:${(r.add.spec||'')===k?'var(--acc)':'var(--s1)'};color:${(r.add.spec||'')===k?'#fff':'var(--tx2)'}">${k}</button>`).join('')}</span>
+          <input value="${_odEsc(r.add.title||'')}" placeholder="발주서 제목(비우면 이름)" oninput="odTypeEditRows[${i}].add.title=this.value" class="inp" style="margin:0;padding:4px 6px;font-size:11.5px;min-width:0;flex:1">
+          <input value="${_odEsc(r.add.lb||'')}" placeholder="줄 비고(선택)" oninput="odTypeEditRows[${i}].add.lb=this.value" class="inp" style="margin:0;padding:4px 6px;font-size:11.5px;min-width:0;flex:1"></span>
+          <small style="font-size:10px;color:var(--acc)">${r.t?'직접 더한 종류':'새 종류 — 저장하면 목록에 들어갑니다'}</small>`
+        :`<small style="font-size:10px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${_odEsc(r.t)}</small>`}</span>`).join('')}
     </div>
+    <div style="margin-top:8px"><button onclick="odTypeEditAdd()" style="padding:6px 12px;border:1px dashed var(--b2);border-radius:8px;background:none;color:var(--acc);font-size:12px;cursor:pointer">＋ 종류 추가</button></div>
     <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:12px;flex-wrap:wrap">
       <button onclick="odTypeEditReset()" style="padding:6px 10px;border:none;background:none;color:var(--tx3);font-size:11.5px;cursor:pointer">기본값으로</button>
       <span style="display:flex;gap:6px"><button onclick="document.getElementById('od-tp-modal').classList.remove('on')" style="padding:7px 14px;border:1px solid var(--b2);border-radius:8px;background:var(--s1);color:var(--tx2);font-size:12.5px;cursor:pointer">닫기</button>
@@ -15652,15 +15688,39 @@ function odTypeEditRender(){
     </div></div>`;
 }
 function odTypeEditMove(i,d){ const R=odTypeEditRows, j=i+d; if(j<0||j>=R.length) return; const t=R[i]; R[i]=R[j]; R[j]=t; odTypeEditRender(); }
+function odTypeEditAdd(){
+  const last=odTypeEditRows[odTypeEditRows.length-1];
+  odTypeEditRows.push({ t:'', g:last?last.g:'', n:'', add:{ title:'', lb:'', spec:'비규격' } });
+  odTypeEditRender();
+  const m=document.getElementById('od-tp-modal'); const ins=m?m.querySelectorAll('input[placeholder^="이름 (예"]'):[]; if(ins.length) ins[ins.length-1].focus();
+}
+function odTypeEditSpec(i,k){ const r=odTypeEditRows[i]; if(r&&r.add){ r.add.spec=k; odTypeEditRender(); } }
+function odTypeEditDel(i){
+  const r=odTypeEditRows[i]; if(!r) return;
+  if(r.t && !confirm(`「${r.n||r.t}」 종류를 목록에서 뺄까요?\n이미 기록한 발주는 그대로 남습니다.`)) return;
+  odTypeEditRows.splice(i,1); odTypeEditRender();
+}
 function odTypeEditSave(){
-  odTypeCfg[odTypeEditVendor]={ at:new Date().toISOString(), by:(typeof getActor==='function'&&getActor())||'', items:odTypeEditRows.map(r=>({ t:r.t, g:String(r.g||'').trim(), n:String(r.n||'').trim() })) };
-  odTypeCfgSave(); document.getElementById('od-tp-modal').classList.remove('on');
+  // 새로 더한 줄 — 이름이 있어야 하고, 열쇠(type)는 지금 이름으로 굳힘(같은 이름이 있으면 뒤에 번호)
+  const used=new Set(odTypeEditRows.filter(r=>r.t).map(r=>r.t));
+  for(const r of odTypeEditRows){
+    if(!r.add || r.t) continue;
+    let n=String(r.n||'').trim(); if(!n){ alert('새 종류의 이름을 적어 주십시오.'); return; }
+    const sp=r.add.spec||''; if(sp && !/정규격|비규격/.test(n)) n=(n+' '+sp).trim();
+    let t=n, k=2; while(used.has(t)) t=n+' ('+(k++)+')';
+    r.t=t; r.n=n; used.add(t);
+  }
+  odTypeCfg[odTypeEditVendor]={ at:new Date().toISOString(), by:(typeof getActor==='function'&&getActor())||'', items:odTypeEditRows.map(r=>{
+    const o={ t:r.t, g:String(r.g||'').trim(), n:String(r.n||'').trim() };
+    if(r.add) o.add={ title:String(r.add.title||'').trim(), lb:String(r.add.lb||'').trim(), spec:r.add.spec||'' };
+    return o; }) };
+  odTypeCfgSave(); try{ odTypeCustomApply(); }catch(e){} document.getElementById('od-tp-modal').classList.remove('on');
   odVendorChanged(true); showToast('✏️ 종류 목록을 저장했습니다 — 다른 기기에도 같이 보입니다');
 }
 function odTypeEditReset(){
-  if(!confirm('이 발주처 종류 목록을 처음 모양으로 되돌릴까요?')) return;
+  if(!confirm('이 발주처 종류 목록을 처음 모양으로 되돌릴까요?\n직접 더한 종류도 목록에서 빠집니다(기록한 발주는 그대로).')) return;
   odTypeCfg[odTypeEditVendor]={ at:new Date().toISOString(), reset:true };
-  odTypeCfgSave(); document.getElementById('od-tp-modal').classList.remove('on'); odVendorChanged(true);
+  odTypeCfgSave(); try{ odTypeCustomApply(); }catch(e){} document.getElementById('od-tp-modal').classList.remove('on'); odVendorChanged(true);
 }
 function odVendorChanged(keep){
   const vendor=document.getElementById('od-vendor').value;
